@@ -175,12 +175,17 @@ function liftNotes(s) {
   if (label === null || !isNotesLabel(label)) return false;
   let j = i + 1;
   while (j < lines.length && sectionLabel(lines[j].trim()) === null && !PAGE_BREAK_RE.test(lines[j].trim())) j++;
-  const trimBlank = (t) => t.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
-  const text = trimBlank(lines.slice(i + 1, j).join('\n'));
+  // Blank lines around the text go; the indent of its first line stays.
+  const trimBlank = (rows) => {
+    let a = 0;
+    while (a < rows.length && !rows[a].trim()) a++;
+    return rows.slice(a).join('\n').trimEnd();
+  };
+  const text = trimBlank(lines.slice(i + 1, j));
   // A {page} that ended the notes only kept them off the chart's sheet.
   while (j < lines.length && (!lines[j].trim() || PAGE_BREAK_RE.test(lines[j].trim()))) j++;
   s.body = lines.slice(j).join('\n');
-  const have = trimBlank(s.notes || '');
+  const have = trimBlank((s.notes || '').split('\n'));
   if (!have) s.notes = text;
   else if (text && text !== have) s.notes = have + '\n\n' + text;
   return true;
@@ -4585,7 +4590,7 @@ function songToCho(s, { notes = true } = {}) {
   if (s.tuning && s.tuning !== 'standard') out += `{tuning: ${s.tuning}}\n`;
   if (s.palette && s.palette.length) out += `{palette: ${s.palette.join(' ')}}\n`;
   if (out) out += '\n';
-  if (notes && (s.notes || '').trim()) out += `{start_of_notes}\n${s.notes.replace(/\s+$/, '')}\n{end_of_notes}\n\n`;
+  if (notes && (s.notes || '').trim()) out += `{start_of_notes}\n${s.notes.trimEnd()}\n{end_of_notes}\n\n`;
   out += s.body;
   if (s.strums && s.strums.length) {
     out += (out.endsWith('\n') ? '\n' : '\n\n') + s.strums.map(strumToBlock).join('\n\n') + '\n';
@@ -4858,7 +4863,7 @@ function renderNotesPrint() {
   const on = !!(prefs.printNotes && s && (s.notes || '').trim());
   el.preview.classList.toggle('print-notes', on);
   document.getElementById('notes-print').innerHTML = on
-    ? '<div class="section">Notes</div>' + s.notes.replace(/\s+$/, '').split('\n').map((l) => noteLineHtml(l)).join('')
+    ? '<div class="section">Notes</div>' + s.notes.trimEnd().split('\n').map((l) => noteLineHtml(l)).join('')
     : '';
 }
 const printNotesBox = document.getElementById('print-notes');
