@@ -166,6 +166,19 @@ function noteLineHtml(l, i) {
 // above it counts; one further down belongs to the chart and stays there.
 // Notes already in the field are never dropped: the same text again is
 // ignored, different text goes underneath. Returns whether the song changed.
+// Notes found somewhere else, added to the ones a song has: the same text
+// again changes nothing, different text goes underneath.
+function mergeNotes(have, text) {
+  const trimBlank = (t) => {
+    const rows = (t || '').split('\n');
+    let a = 0;
+    while (a < rows.length && !rows[a].trim()) a++;
+    return rows.slice(a).join('\n').trimEnd();
+  };
+  const [h, t] = [trimBlank(have), trimBlank(text)];
+  if (!h) return t;
+  return t && t !== h ? h + '\n\n' + t : h;
+}
 function liftNotes(s) {
   const lines = (s.body || '').split('\n');
   let i = 0;
@@ -175,19 +188,11 @@ function liftNotes(s) {
   if (label === null || !isNotesLabel(label)) return false;
   let j = i + 1;
   while (j < lines.length && sectionLabel(lines[j].trim()) === null && !PAGE_BREAK_RE.test(lines[j].trim())) j++;
-  // Blank lines around the text go; the indent of its first line stays.
-  const trimBlank = (rows) => {
-    let a = 0;
-    while (a < rows.length && !rows[a].trim()) a++;
-    return rows.slice(a).join('\n').trimEnd();
-  };
-  const text = trimBlank(lines.slice(i + 1, j));
+  const text = lines.slice(i + 1, j).join('\n');
   // A {page} that ended the notes only kept them off the chart's sheet.
   while (j < lines.length && (!lines[j].trim() || PAGE_BREAK_RE.test(lines[j].trim()))) j++;
   s.body = lines.slice(j).join('\n');
-  const have = trimBlank((s.notes || '').split('\n'));
-  if (!have) s.notes = text;
-  else if (text && text !== have) s.notes = have + '\n\n' + text;
+  s.notes = mergeNotes(s.notes, text);
   return true;
 }
 // Each source line rendered by `one`, except a Notes section's lines.
@@ -5513,11 +5518,13 @@ function reprocessChart() {
 
   // The parseCho half: only on a whole-chart run, and only when the text really
   // holds something to lift.
-  let liftedFields = false, liftedRiffs = 0;
+  let liftedFields = false, liftedRiffs = 0, liftedNotes = false;
   if (!hasSel) {
     const declared = declaredDirectives(body);
     const hasTab = /^\{(?:start_of_tab|sot)\b/im.test(body);
-    if (declared.size || hasTab) {
+    // Notes typed or pasted into the chart: a notes block, or {Notes} up top.
+    const hasNotes = /^\{start_of_notes\}/im.test(body) || liftNotes({ body });
+    if (declared.size || hasTab || hasNotes) {
       const parsed = parseCho(body, s.title);
       for (const key of declared) {
         if (key === 'title') el.title.value = parsed.title;
@@ -5532,6 +5539,14 @@ function reprocessChart() {
       if (parsed.riffs.length) {
         s.riffs = (s.riffs || []).concat(parsed.riffs);
         liftedRiffs = parsed.riffs.length;
+      }
+      // parseCho takes the notes out of the chart; they go to the Notes tab,
+      // under any already there, never dropped.
+      if ((parsed.notes || '').trim()) {
+        el.notes.value = mergeNotes(el.notes.value, parsed.notes);
+        markNotesTab();
+        liftedNotes = true;
+        bits.push('notes moved to the Notes tab');
       }
       body = parsed.body;
       if (liftedFields) bits.push(`${[...declared].sort((a, b) => a.localeCompare(b)).join(', ')} lifted out of the text`);
@@ -5553,7 +5568,7 @@ function reprocessChart() {
   ta.scrollTop = scrollTop;
   // Field/riff lifts live on the song object, not in the editor text, so they
   // need their own commit + redraw (replaceEditorText only covers the text).
-  if (liftedFields || liftedRiffs) {
+  if (liftedFields || liftedRiffs || liftedNotes) {
     el.trAmount.textContent = (s.transpose > 0 ? '+' : '') + s.transpose;
     el.capoAmount.textContent = s.capo || 0;
     commit();
