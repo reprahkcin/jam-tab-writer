@@ -448,7 +448,7 @@ function bandHook(name) {
   const re = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
   const list = songs.filter((s) => normGroup(s.group) === album).sort(songOrder);
   for (const s of list) {
-    const line = (s.body || '').split('\n').find((l) => re.test(l));
+    const line = ((s.notes || '') + '\n' + (s.body || '')).split('\n').find((l) => re.test(l));
     if (line) return { song: s, line: line.replace(/^\s*-\s*/, '').trim() };
   }
   return null;
@@ -476,12 +476,12 @@ function bandTourSteps() {
             `${list.length} songs telling the band’s story, open mic on up. A minute’s tour and you’re set. <b>Esc</b> leaves at any time.`;
         })() },
       { el: albumRow, where: 'songs', title: 'The album',
-        text: `The album’s songs, in story order. Each one opens on its <b>Notes</b> from the outline (the timeline, ` +
-          `the characters, the open questions), then the song as far as it’s got.` },
-      start && { el: '#editor', where: 'edit', title: hook ? `You’re in “${escapeHtml(start.title)}”` : escapeHtml(start.title || 'A song'),
+        text: `The album’s songs, in story order. Each one has its <b>Notes</b> from the outline (the timeline, ` +
+          `the characters, the open questions) on a tab of their own, beside the song as far as it’s got.` },
+      start && { el: '#notes-editor', where: 'notes', title: hook ? `You’re in “${escapeHtml(start.title)}”` : escapeHtml(start.title || 'A song'),
         text: hook
           ? `The notes for this one say: <b>“${escapeHtml(hook.line)}”</b>. That’s you.`
-          : 'Every album song starts like this: the notes up top, then sections to fill in.' },
+          : 'Every album song has these: what it’s about and what’s still open. The chart is one tab over.' },
       { el: '#editor', where: 'edit', title: 'Writing',
         text: 'Type lyrics under a section like <code>{Verse 1}</code>, and put a chord in square brackets just before the ' +
           'syllable it lands on: <code>[G]like this</code>. It saves as you type. There’s no Save button, ' +

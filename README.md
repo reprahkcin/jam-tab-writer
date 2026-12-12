@@ -72,7 +72,7 @@ Controls live with the thing they act on, so the top row is short:
 | Songs sidebar | **New** and **Import** in its head — the two ways to add a song — and under them one **source picker** saying where the songs live: *Saved in this browser*, or your **Collection** and open folders. Pick an option to set up a Collection or open a folder; in folder mode **Reopen** appears when saved folders are waiting on a permission click. **Setlists** sits beside the search box, above the list it draws from |
 | Song strip | Row 1: title, artist, the save breadcrumb (folder mode) and the **View** switch. Row 2: three cards — **Key** (shapes · transpose · capo, what it sounds in, and **Apply to text**), **Tempo** (with the song's **time signature** and **Count in**), **Tuning** |
 | Editor head | **Dictate**, **Words**, **Page break**, then the chart-wide cleanup — **Reprocess**, **Clear chords** — quiet at the far end |
-| Chart pane head | Two tabs — **Chart** and **Reference** — then **Numbers**, then the ways a chart leaves the room: **Share**, **Export**, **Print ▾**. In the Preview view, where both columns show, the tabs give way to a **Reference** tick box that puts the reference column away |
+| Chart pane head | Three tabs — **Chart**, **Notes** and **Reference** — then **Numbers**, then the ways a chart leaves the room: **Share**, **Export**, **Print ▾**. In the Preview view, where both columns show, the tabs are **Chart** (chart and reference together) and **Notes**, with a **Reference** tick box that puts the reference column away. On a phone the Chart tab carries a **Chart / Notes** switch |
 
 Two dividers are draggable: the strip between the song list and the workspace
 sets the list's width, and the gap between the editor and the chart in Split view
@@ -415,6 +415,31 @@ into the active folder).
   On screen it shows as a labelled dashed divider; when you print, the page
   breaks there. `{pagebreak}` and `{newpage}` also work.
 
+### Notes
+
+A song's notes (the outline, decisions, reminders) are separate from its chart.
+They live on the **Notes** tab beside the chart, in one box you read and type
+in; the tab shows a dot when a song has any. Notes never push the chart down
+the page.
+
+- **Stored** as their own `notes` field on the song, beside `body` (the chords
+  and lyrics). A song that has never had notes has no `notes` field.
+- **In a `.cho` file** they sit in a block after the header lines:
+  `{start_of_notes}` … `{end_of_notes}`. Export, folder mode and **Save to a
+  folder** all write it, and reading it back gives the same notes exactly.
+- **Older songs and files** kept notes as a `{Notes}` section at the top of the
+  chart. That form is still read: the section is lifted onto the Notes tab when
+  the song is opened. Nothing is rewritten until you edit that song; in the
+  shared library its stored copy stays as it was until then. If a song has both
+  forms, the same text is kept once and different text is kept in full, one
+  under the other.
+- A `{Notes}` section **further down** a chart is part of the chart (a reminder
+  mid-song) and stays there, shown as plain wrapped text.
+- Notes stay in the app: a **Share** link, the **performance view** and paper
+  carry the chart alone. To print them, tick **Include notes** in the Print
+  menu; they get a sheet of their own ahead of the chart.
+- **Dictate** types into the notes box when the cursor is in it.
+
 ## Recording takes
 
 Press **R** — anywhere, performance mode included — to start and stop a take.
@@ -724,7 +749,7 @@ page**, after the chart. Riffs are saved with the song as standard ChordPro
 ## Printing
 
 Click **Print** in the Chart pane header to open the print menu — the paper-only
-options (**1 or 2 columns**) and the **Print / save as PDF** action, kept behind
+options (**1 or 2 columns**, **Include notes**) and the **Print / save as PDF** action, kept behind
 one button so a column setting never looks like something the preview should be
 showing. Printing opens your browser's print dialog; from there you can print on
 paper or "Save as PDF". Cmd/Ctrl+P does the same thing from anywhere, including

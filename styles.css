@@ -563,8 +563,13 @@ main { display: flex; flex: 1; min-height: 0; }
   body:not(.view-preview).rtab-ref #preview > #capo-banner,
   body:not(.view-preview).rtab-ref .preview-pane .view-toggles,
   body:not(.view-preview).rtab-ref .preview-pane .print-ctl { display: none; }
-  body.view-preview .pane-tabs { display: none; }
-  body.view-preview .pane-both-label { display: inline; }
+  /* Preview shows chart and reference together, so only two tabs are left:
+     that pair, and the notes. */
+  body.view-preview .rtab[data-rtab="ref"] { display: none; }
+  body.view-preview.rtab-ref .rtab[data-rtab="chart"] { color: var(--accent); background: var(--accent-soft); }
+  body.rtab-notes #preview > :not(#notes-pane) { display: none; }
+  body.rtab-notes #preview > #notes-pane { display: flex; }
+  body.rtab-notes .preview-pane .view-toggles { display: none; }
 
   body.view-editor .preview-pane,
   body.view-preview .editor-pane,
@@ -874,6 +879,27 @@ main { display: flex; flex: 1; min-height: 0; }
 .preview .note-gap { height: 6px; }
 .preview .notes-head { opacity: 0.8; }
 @media print { .preview .noteline { color: #333; } }
+/* The song's notes on their own tab: one page you read and type on. Hidden
+   until the Notes tab asks for it; never on paper (see #notes-print). */
+.notes-pane { display: none; flex-direction: column; flex: 1; min-height: 0; }
+#notes-editor {
+  flex: 1;
+  width: 100%;
+  max-width: 46em;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.rtab.has-notes::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: currentColor; vertical-align: middle; opacity: 0.7; }
+#notes-print { display: none; }
+@media print {
+  .preview.print-notes #notes-print { display: block; break-after: page; page-break-after: always; }
+}
 
 /* Draggable chords. Each chord is its own span, and the spaces around it still
    do the aligning, so nothing here may change the text's advance width:
@@ -994,6 +1020,7 @@ body.chord-dragging { user-select: none; cursor: grabbing; }
 .print-menu[hidden] { display: none; }
 .pm-title { color: var(--muted); font-size: 11px; }
 .pm-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pm-row.pm-check { justify-content: flex-start; cursor: pointer; }
 .pm-row select {
   background: var(--panel-2);
   color: var(--text);
@@ -1723,7 +1750,14 @@ body.chord-dragging { user-select: none; cursor: grabbing; }
   body.tab-charts #preview > .tuning-banner,
   body.tab-charts #preview > #capo-banner,
   body.tab-charts .preview-pane .pane-head { display: none; }
-  .pane-tabs, .pane-both-label { display: none; }
+  /* The Chart tab holds the chart or the song's notes; the reference has its
+     own tab in the bar below. */
+  .pane-both-label, .rtab[data-rtab="ref"] { display: none; }
+  body.rtab-ref .rtab[data-rtab="chart"] { color: var(--accent); background: var(--accent-soft); }
+  body.tab-chart.rtab-notes #preview > :not(#notes-pane) { display: none; }
+  body.tab-chart.rtab-notes #preview > #notes-pane { display: flex; }
+  body.tab-chart.rtab-notes .preview-pane .view-toggles { display: none; }
+  .notes-pane { min-height: 60vh; }
 
   /* Songs tab: the whole list, full width. */
   #sidebar { width: 100%; border-right: none; border-bottom: none; }
