@@ -81,6 +81,17 @@ export function userEmail() {
 // snapshots that match, so our own writes never bounce back as "remote" edits.
 const known = new Map();
 const knownMeta = {}; // meta doc name -> its last-known `data` text
+// Songs the app reshaped as it read them (an older stored form, see `normalize`
+// in watchSongs), as the JSON they would now save as. sync() treats that as
+// unchanged too, so reading an old song never writes it: its stored copy only
+// moves to the new form when someone edits it.
+const clean = new Map();
+function readSong(id, data, normalize) {
+  const s = JSON.parse(data);
+  if (normalize && normalize(s)) clean.set(id, songJson(s));
+  else clean.delete(id);
+  return s;
+}
 
 // When the server stored a song, in ms (null for older docs, or a write it hasn't confirmed).
 function serverMillis(d) {
@@ -99,7 +110,9 @@ function songJson(s) {
 // Watch the library. `onInit(songs)` fires once with the full list; after that
 // `onChange({ type: 'set'|'removed', song|id })` fires per edit someone else
 // made. `onError(err)` gets permission failures (not on the allow-list).
-export function watchSongs({ onInit, onChange, onError }) {
+// `normalize(song)` brings an older stored form up to date in place and
+// returns whether it changed anything.
+export function watchSongs({ onInit, onChange, onError, normalize }) {
   init();
   let first = true, pending = null, timer = null;
   const start = (snap) => {
@@ -109,7 +122,7 @@ export function watchSongs({ onInit, onChange, onError }) {
     snap.forEach((d) => {
       const data = d.get('data');
       try {
-        const s = JSON.parse(data);
+        const s = readSong(d.id, data, normalize);
         s._by = d.get('updatedBy') || ''; // who saved it last, for "changed since you looked"
         s._at = serverMillis(d);
         list.push(s);
@@ -143,7 +156,7 @@ export function watchSongs({ onInit, onChange, onError }) {
       const data = ch.doc.get('data');
       if (known.get(id) === data) continue; // unchanged, or only its sync state moved
       let song;
-      try { song = JSON.parse(data); } catch { continue; }
+      try { song = readSong(id, data, normalize); } catch { continue; }
       known.set(id, data);
       song._by = ch.doc.get('updatedBy') || '';
       song._at = serverMillis(ch.doc);
@@ -165,7 +178,8 @@ export async function syncSongs(songs) {
     if (s.draft) continue;
     live.add(s.id);
     const data = songJson(s);
-    if (known.get(s.id) === data) continue;
+    if (known.get(s.id) === data || clean.get(s.id) === data) continue;
+    clean.delete(s.id);
     before.set(s.id, known.get(s.id));
     known.set(s.id, data);
     batch.set(doc(songsCol(), s.id), { data, title: s.title || '', updated: s.updated || Date.now(), updatedBy: by, at: serverTimestamp() });
@@ -232,13 +246,14 @@ export const watchSetlists = (onSetlists) => watchMeta('setlists', onSetlists);
 export const syncSetlists = (list) => syncMeta('setlists', list);
 
 // One-off reads, for copying in from outside the library (nothing is watched yet).
-export async function fetchSongs() {
+export async function fetchSongs(normalize) {
   init();
   const snap = await getDocs(songsCol());
   const list = [];
   snap.forEach((d) => {
     try {
       const s = JSON.parse(d.get('data'));
+      if (normalize) normalize(s);
       s._by = d.get('updatedBy') || ''; // who saved it last, for the copy-in preview
       list.push(s);
     } catch { /* skip */ }

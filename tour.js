@@ -135,17 +135,22 @@ const tourPhone = () => window.matchMedia('(max-width: 760px)').matches;
 function tourReveal(where) {
   if (!where) return;
   if (tourPhone()) {
-    const tab = { songs: 'songs', strip: 'edit', edit: 'edit', chart: 'chart', ref: 'charts', header: 'tools' }[where];
+    const tab = { songs: 'songs', strip: 'edit', edit: 'edit', chart: 'chart', notes: 'chart', ref: 'charts', header: 'tools' }[where];
     if (tab && !document.body.classList.contains('tab-' + tab)) setPhoneTab(tab);
+    // The phone's Chart tab holds the chart or the song's notes.
+    if (tab === 'chart' && (prefs.rightTab === 'notes') !== (where === 'notes')) setRightTab(where === 'notes' ? 'notes' : 'chart');
     return;
   }
   const layout = prefs.layout || 'split';
   let want = layout;
   if (where === 'edit' && layout === 'preview') want = 'split';
-  if ((where === 'chart' || where === 'ref') && layout === 'editor') want = 'split';
+  if (['chart', 'ref', 'notes'].includes(where) && layout === 'editor') want = 'split';
   if (want !== layout) { prefs.layout = want; applyLayout(); renderPreview(); }
   if (where === 'ref' && want === 'preview' && prefs.previewRef === false) { prefs.previewRef = true; applyLayout(); renderPreview(); }
-  if ((where === 'chart' || where === 'ref') && (prefs.layout || 'split') === 'split' && prefs.rightTab !== where) setRightTab(where);
+  if (!['chart', 'ref', 'notes'].includes(where)) return;
+  if ((prefs.layout || 'split') === 'split') { if (prefs.rightTab !== where) setRightTab(where); }
+  // Preview shows chart and reference together; only the notes take their place.
+  else if ((prefs.rightTab === 'notes') !== (where === 'notes')) setRightTab(where === 'notes' ? 'notes' : 'chart');
 }
 
 // The steps. `where` is what tourReveal shows first; `only` keeps a step to

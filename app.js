@@ -139,9 +139,10 @@ function renderLine(raw, semitones, numKey, li) {
   return chordHtml + `<div class="line lyricline">${escapeHtml(lyric)}</div>`;
 }
 
-// A {Notes} section is prose about the song (the outline, reminders), not
+// A {Notes} section inside the chart is prose (a reminder mid-song), not
 // something to play: no chord row reserved above each line, wrapped text.
-// Section labels other than Notes, and {page}, end it.
+// Section labels other than Notes, and {page}, end it. The song's own notes
+// live apart from the chart (see liftNotes).
 function sectionLabel(trimmed) {
   if (/^\{(page|pagebreak|newpage|page break)\}$/i.test(trimmed)) return null;
   const sec = trimmed.match(/^\{(.+)\}$/);
@@ -150,6 +151,40 @@ function sectionLabel(trimmed) {
   return lone && !isChord(lone[1]) ? lone[1] : null;
 }
 function isNotesLabel(label) { return /^notes?$/i.test(label.trim()); }
+const PAGE_BREAK_RE = /^\{(page|pagebreak|newpage|page break)\}$/i;
+// One line of notes prose. Bullets ("- ") hang their indent.
+function noteLineHtml(l, i) {
+  const trimmed = l.trim();
+  const lat = i == null ? '' : ` data-l="${i}"`;
+  if (!trimmed) return `<div class="note-gap"${lat}></div>`;
+  const bullet = /^[-*•]\s/.test(trimmed);
+  return `<div class="noteline${bullet ? ' bullet' : ''}"${lat}>${escapeHtml(bullet ? trimmed.slice(2) : trimmed)}</div>`;
+}
+// A song's notes are their own field (`notes`), beside the chart (`body`).
+// Older songs and .cho files kept them as a {Notes} section at the top of the
+// body: lift that out, in place. Only a section with nothing but blank lines
+// above it counts; one further down belongs to the chart and stays there.
+// Notes already in the field are never dropped: the same text again is
+// ignored, different text goes underneath. Returns whether the song changed.
+function liftNotes(s) {
+  const lines = (s.body || '').split('\n');
+  let i = 0;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (i >= lines.length) return false;
+  const label = sectionLabel(lines[i].trim());
+  if (label === null || !isNotesLabel(label)) return false;
+  let j = i + 1;
+  while (j < lines.length && sectionLabel(lines[j].trim()) === null && !PAGE_BREAK_RE.test(lines[j].trim())) j++;
+  const trimBlank = (t) => t.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
+  const text = trimBlank(lines.slice(i + 1, j).join('\n'));
+  // A {page} that ended the notes only kept them off the chart's sheet.
+  while (j < lines.length && (!lines[j].trim() || PAGE_BREAK_RE.test(lines[j].trim()))) j++;
+  s.body = lines.slice(j).join('\n');
+  const have = trimBlank(s.notes || '');
+  if (!have) s.notes = text;
+  else if (text && text !== have) s.notes = have + '\n\n' + text;
+  return true;
+}
 // Each source line rendered by `one`, except a Notes section's lines.
 function renderLines(body, one) {
   let inNotes = false;
@@ -161,10 +196,7 @@ function renderLines(body, one) {
       return inNotes ? `<div class="section notes-head" data-l="${i}">${escapeHtml(label)}</div>` : one(l, i);
     }
     if (/^\{(page|pagebreak|newpage|page break)\}$/i.test(trimmed)) inNotes = false;
-    if (!inNotes) return one(l, i);
-    if (!trimmed) return `<div class="note-gap" data-l="${i}"></div>`;
-    const bullet = /^[-*•]\s/.test(trimmed);
-    return `<div class="noteline${bullet ? ' bullet' : ''}" data-l="${i}">${escapeHtml(bullet ? trimmed.slice(2) : trimmed)}</div>`;
+    return inNotes ? noteLineHtml(l, i) : one(l, i);
   }).join('');
 }
 
@@ -267,8 +299,9 @@ function numberKeyFor(s) {
 
 function loadSongs() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const list = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    list.forEach(liftNotes);
+    return list;
   } catch {
     return [];
   }
@@ -366,7 +399,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=136').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=150').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -405,10 +438,15 @@ function applyRemote(ch) {
   const ed = el.editor;
   const focused = document.activeElement === ed;
   const [a, b, top] = [ed.selectionStart, ed.selectionEnd, ed.scrollTop];
+  const nt = el.notes;
+  const ntFocused = document.activeElement === nt;
+  const [na, nb, ntop] = [nt.selectionStart, nt.selectionEnd, nt.scrollTop];
   songs[i] = s;
   selectSong(s.id);
   if (focused) { ed.focus(); ed.setSelectionRange(Math.min(a, ed.value.length), Math.min(b, ed.value.length)); }
   ed.scrollTop = top;
+  if (ntFocused) { nt.focus(); nt.setSelectionRange(Math.min(na, nt.value.length), Math.min(nb, nt.value.length)); }
+  nt.scrollTop = ntop;
   el.status.textContent = 'Updated' + (ch.by ? ' by ' + ch.by : '');
 }
 
@@ -441,6 +479,7 @@ function startCloudSync() {
         resolve();
       },
       onChange: applyRemote,
+      normalize: liftNotes,
       onError(err) { void cloudRefused(err); resolve(); },
     });
     cloud.watchSetlists((list) => {
@@ -598,7 +637,7 @@ async function openCloud() {
   if (mine.length) {
     // Look first, so songs already there aren't added twice.
     let plan, groups;
-    try { [plan, groups] = await Promise.all([cloud.fetchSongs().then((ex) => planCopy(mine, ex)), cloud.fetchMeta('groups')]); }
+    try { [plan, groups] = await Promise.all([cloud.fetchSongs(liftNotes).then((ex) => planCopy(mine, ex)), cloud.fetchMeta('groups')]); }
     catch (err) {
       if (err && err.code === 'permission-denied') await cloudRefused(err);
       else alert('Couldn\u2019t reach the shared library — check your connection and try again.');
@@ -957,7 +996,7 @@ function folderGroupOf(s) {
   return normGroup([lib ? lib.name : ''].concat(segs).join('/'));
 }
 // What a .cho file holds; an update replaces exactly these.
-const CHART_FIELDS = ['title', 'artist', 'key', 'transpose', 'capo', 'tempo', 'time', 'tuning', 'palette', 'body', 'strums', 'riffs'];
+const CHART_FIELDS = ['title', 'artist', 'key', 'transpose', 'capo', 'tempo', 'time', 'tuning', 'palette', 'notes', 'body', 'strums', 'riffs'];
 function planCopy(incoming, existing) {
   const titleOf = (s) => (s.title || '').trim().toLowerCase();
   const key = (s) => titleOf(s) + '\0' + (s.body || '').trim();
@@ -1731,6 +1770,7 @@ const el = {
   title: document.getElementById('title-input'),
   artist: document.getElementById('artist-input'),
   editor: document.getElementById('editor'),
+  notes: document.getElementById('notes-editor'),
   sectionBar: document.getElementById('section-bar'),
   palette: document.getElementById('chord-palette'),
   preview: document.getElementById('preview'),
@@ -1779,6 +1819,7 @@ function loadPrefs() {
     sidebarWidth: null, // song-list width in px (desktop); null = the CSS default
     editorWidth: null,  // editor's share of the split view, in %; null = half
     printCols: 1,
+    printNotes: false,  // the song's notes on paper too, ahead of the chart
     capture: { deviceId: null, deviceLabel: '', format: 'wav' },
     metro: { bpm: 100, steps: 16, click: true, pattern: null },
     tunerPreset: 'standard',
@@ -1827,7 +1868,7 @@ function currentSong() {
 }
 
 function blankSong() {
-  return { id: newId(), title: '', artist: '', body: '', transpose: 0, capo: 0, key: null, scaleRoot: null, focusChord: null, palette: [], riffs: [], strums: [], tempo: null, time: null, tuning: null, updated: Date.now() };
+  return { id: newId(), title: '', artist: '', body: '', notes: '', transpose: 0, capo: 0, key: null, scaleRoot: null, focusChord: null, palette: [], riffs: [], strums: [], tempo: null, time: null, tuning: null, updated: Date.now() };
 }
 
 function selectSong(id) {
@@ -1857,6 +1898,8 @@ function selectSong(id) {
   el.title.value = s.title;
   el.artist.value = s.artist;
   el.editor.value = s.body;
+  el.notes.value = s.notes || '';
+  markNotesTab();
   el.trAmount.textContent = (s.transpose > 0 ? '+' : '') + s.transpose;
   el.capoAmount.textContent = s.capo || 0;
   el.tempoInput.value = s.tempo || '';
@@ -4089,6 +4132,8 @@ function commit() {
   s.title = el.title.value;
   s.artist = el.artist.value;
   s.body = el.editor.value;
+  // Only once there is something to keep: a song that never had notes stays as stored.
+  if (el.notes.value !== (s.notes || '')) s.notes = el.notes.value;
   s.updated = Date.now();
   schedulePersist();
 }
@@ -4527,7 +4572,8 @@ function riffFromBlock(label, lines) {
   return { id: newId(), label: label || 'Riff', cols };
 }
 
-function songToCho(s) {
+// `notes: false` leaves the song's notes out: a share link carries the chart alone.
+function songToCho(s, { notes = true } = {}) {
   let out = '';
   if (s.title) out += `{title: ${s.title}}\n`;
   if (s.artist) out += `{artist: ${s.artist}}\n`;
@@ -4539,6 +4585,7 @@ function songToCho(s) {
   if (s.tuning && s.tuning !== 'standard') out += `{tuning: ${s.tuning}}\n`;
   if (s.palette && s.palette.length) out += `{palette: ${s.palette.join(' ')}}\n`;
   if (out) out += '\n';
+  if (notes && (s.notes || '').trim()) out += `{start_of_notes}\n${s.notes.replace(/\s+$/, '')}\n{end_of_notes}\n\n`;
   out += s.body;
   if (s.strums && s.strums.length) {
     out += (out.endsWith('\n') ? '\n' : '\n\n') + s.strums.map(strumToBlock).join('\n\n') + '\n';
@@ -4557,7 +4604,16 @@ function parseCho(text, fallbackTitle) {
   let sawDirective = false;
   let tabLabel = null, tabLines = null; // inside a {start_of_tab}…{end_of_tab}
   let strumLabel = null, strumLines = null; // inside a {start_of_strum}…{end_of_strum}
+  let noteLines = null, afterNotes = false; // inside {start_of_notes}…{end_of_notes}; the blank line after it
+  const notes = [];
   for (const line of lines) {
+    if (noteLines) {
+      if (/^\{end_of_notes\}\s*$/i.test(line)) { notes.push(noteLines.join('\n')); noteLines = null; afterNotes = true; }
+      else noteLines.push(line);
+      continue;
+    }
+    if (afterNotes) { afterNotes = false; if (line.trim() === '') continue; }
+    if (/^\{start_of_notes\}\s*$/i.test(line)) { sawDirective = true; noteLines = []; continue; }
     if (tabLines) {
       if (/^\{(end_of_tab|eot)\}\s*$/i.test(line)) {
         s.riffs.push(riffFromBlock(tabLabel, tabLines));
@@ -4603,6 +4659,9 @@ function parseCho(text, fallbackTitle) {
   // Drop trailing blank lines left where riff blocks were lifted out of the body.
   while (body.length && body[body.length - 1] === '') body.pop();
   s.body = body.join('\n');
+  if (noteLines) notes.push(noteLines.join('\n')); // unterminated block
+  s.notes = notes.join('\n\n');
+  liftNotes(s); // an older file: {Notes} at the top of the chart
   if (!s.title) s.title = fallbackTitle || '';
   return s;
 }
@@ -4763,17 +4822,48 @@ function savePrefs() { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); }
 // The right column's two tabs in split view: the chart you read, and the
 // reference. The Preview view shows both side by side and hides the tabs;
 // the phone's own Chart / Charts tabs do the same job there.
+let dictTa = el.editor; // where dictation types (see the notes box below)
 function setRightTab(tab) {
-  tab = tab === 'ref' ? 'ref' : 'chart';
+  tab = ['ref', 'notes'].includes(tab) ? tab : 'chart';
   prefs.rightTab = tab;
   savePrefs();
   document.body.classList.toggle('rtab-chart', tab === 'chart');
   document.body.classList.toggle('rtab-ref', tab === 'ref');
+  document.body.classList.toggle('rtab-notes', tab === 'notes');
+  if (tab !== 'notes') dictTa = el.editor; // dictation follows the box on view
   document.querySelectorAll('.pane-tabs .rtab').forEach((b) => b.setAttribute('aria-selected', b.dataset.rtab === tab ? 'true' : 'false'));
   if (currentSong()) renderPreview(); // a freshly shown column lays out at its width
 }
 document.querySelectorAll('.pane-tabs .rtab').forEach((b) => b.addEventListener('click', () => setRightTab(b.dataset.rtab)));
 setRightTab(prefs.rightTab);
+
+// The song's notes: prose about it (the outline, decisions, reminders), kept
+// apart from the chart on their own tab. The tab carries a dot when there are any.
+function markNotesTab() {
+  const tab = document.querySelector('.rtab[data-rtab="notes"]');
+  if (tab) tab.classList.toggle('has-notes', !!el.notes.value.trim());
+}
+// Where dictation types: the notes box once you've put the cursor in it, the
+// chord editor otherwise.
+el.notes.addEventListener('focus', () => { dictTa = el.notes; });
+el.editor.addEventListener('focus', () => { dictTa = el.editor; });
+el.notes.addEventListener('input', () => {
+  ensureSongForTyping();
+  commit();
+  markNotesTab();
+});
+// Paper gets the notes only when asked (Print menu), on a sheet of their own.
+function renderNotesPrint() {
+  const s = currentSong();
+  const on = !!(prefs.printNotes && s && (s.notes || '').trim());
+  el.preview.classList.toggle('print-notes', on);
+  document.getElementById('notes-print').innerHTML = on
+    ? '<div class="section">Notes</div>' + s.notes.replace(/\s+$/, '').split('\n').map((l) => noteLineHtml(l)).join('')
+    : '';
+}
+const printNotesBox = document.getElementById('print-notes');
+printNotesBox.checked = !!prefs.printNotes;
+printNotesBox.addEventListener('change', () => { prefs.printNotes = printNotesBox.checked; savePrefs(); });
 
 // Every reference section — Theory, Harmonica, each instrument — folds from its
 // heading. The fold is screen-only and remembered; paper always gets the whole
@@ -4887,7 +4977,7 @@ async function shareSong() {
   if (!s) { alert('Select a song to share first.'); return; }
   let url;
   try {
-    const packed = await gzipToB64(songToCho(s));
+    const packed = await gzipToB64(songToCho(s, { notes: false }));
     url = location.origin + location.pathname + '#song=' + packed;
   } catch { alert('Could not build a share link in this browser.'); return; }
   const input = document.getElementById('share-url');
@@ -5092,6 +5182,7 @@ document.getElementById('print-btn').addEventListener('click', () => {
 // Paper always gets the space-aligned chart, even when the phone screen is
 // showing wrapped lines. Covers Cmd+P as well as the Print button.
 window.addEventListener('beforeprint', () => {
+  renderNotesPrint();
   if (window.matchMedia('(max-width: 760px)').matches) {
     forceAlignedChart = true;
     renderPreview();
@@ -8005,7 +8096,7 @@ function dictCommandFor(text) {
 // execCommand keeps the textarea's native undo stack alive, so Cmd+Z still
 // steps back through dictated text like anything else typed.
 function dictInsert(text) {
-  const ta = el.editor;
+  const ta = dictTa;
   ta.focus();
   let ok = false;
   try { ok = document.execCommand('insertText', false, text); } catch { ok = false; }
@@ -8019,8 +8110,10 @@ function dictInsert(text) {
 
 // A spoken line becomes its own lyric line; sections get a blank line above.
 function dictCommit(raw) {
-  const cmd = dictCommandFor(raw);
-  const ta = el.editor;
+  let cmd = dictCommandFor(raw);
+  const ta = dictTa;
+  // Notes are prose: "new line" still breaks, but "chorus" is just a word.
+  if (ta === el.notes && cmd && cmd.kind !== 'break') cmd = null;
   const before = ta.value.slice(0, ta.selectionStart);
   const atLineStart = before === '' || before.endsWith('\n');
   if (cmd) {
