@@ -4878,9 +4878,9 @@ printNotesBox.addEventListener('change', () => { prefs.printNotes = printNotesBo
 // Every reference section — Theory, Harmonica, each instrument — folds from its
 // heading. The fold is screen-only and remembered; paper always gets the whole
 // section. One delegated listener, since the panels are rebuilt on every render.
-el.preview.addEventListener('click', (e) => {
+function onFoldClick(e) {
   const btn = e.target.closest('.fold');
-  if (!btn) return;
+  if (!btn) return false;
   const id = btn.dataset.fold;
   const panel = btn.closest('.inst-panel, .theory-panel, .harmonica-panel');
   const folded = !prefs.folded[id];
@@ -4888,7 +4888,9 @@ el.preview.addEventListener('click', (e) => {
   if (panel) panel.classList.toggle('collapsed', folded);
   btn.setAttribute('aria-expanded', folded ? 'false' : 'true');
   savePrefs();
-});
+  return true;
+}
+el.preview.addEventListener('click', onFoldClick);
 // Desktop layout: side-by-side panes, or a single column showing one pane at
 // a time. Phones ignore this and always stack (the switch is hidden there).
 function applyLayout() {
@@ -6303,7 +6305,8 @@ function perfSetlist() {
 // performance toggles control them independently.
 function perfRenderPanels(s) {
   renderInstruments(s);
-  renderHarmonica(s);
+  if (prefs.ensemble.harmonica) renderHarmonica(s);
+  else el.harmonica.innerHTML = '';
 }
 
 function openPerform() {
@@ -6316,7 +6319,8 @@ function openPerform() {
     const wrap = document.createElement('div');
     wrap.className = 'pf-panel';
     wrap.dataset.panel = key;
-    wrap.innerHTML = `<div class="pf-panel-h">${PERF_LABELS[key]}</div>`;
+    wrap.innerHTML = `<div class="pf-panel-h"><span>${PERF_LABELS[key]}</span>` +
+      `<button class="pf-panel-hide" data-hide="${key}" title="Hide — bring it back with Show in the top bar">Hide &#10005;</button></div>`;
     for (const id of ids) {
       const node = document.getElementById(id);
       if (!node) continue;
@@ -6347,6 +6351,7 @@ function openPerform() {
   else perfAutoFont();
   document.addEventListener('keydown', perfKeydown, true);
   pf.overlay.addEventListener('mousemove', perfActivity);
+  pf.overlay.addEventListener('pointerdown', perfActivity);
   perfActivity();
   if (pf.overlay.requestFullscreen) pf.overlay.requestFullscreen().catch(() => {});
 }
@@ -6359,6 +6364,7 @@ function closePerform() {
   perf.open = false;
   document.removeEventListener('keydown', perfKeydown, true);
   pf.overlay.removeEventListener('mousemove', perfActivity);
+  pf.overlay.removeEventListener('pointerdown', perfActivity);
   clearTimeout(perf.idleTimer);
   // Return the panel nodes to their original places in the preview.
   // Back in reverse so each node's remembered next-sibling is already home.
@@ -6709,14 +6715,25 @@ document.getElementById('pf-font-down').addEventListener('click', () => setPerfF
 document.getElementById('pf-fit').addEventListener('click', () => setPerfAutoFit(!prefs.perform.autoFit));
 document.getElementById('pf-prev-song').addEventListener('click', () => perfChangeSong(-1));
 document.getElementById('pf-next-song').addEventListener('click', () => perfChangeSong(1));
-pf.bar.querySelectorAll('.pf-toggle[data-panel]').forEach((b) => b.addEventListener('click', () => {
-  const k = b.dataset.panel;
-  prefs.perform.panels[k] = !prefs.perform.panels[k];
+function setPerfPanel(k, on) {
+  prefs.perform.panels[k] = on;
   savePrefs();
   syncPerfToggles();
   applyPerfPanels();
   if (prefs.perform.autoFit) perfAutoFit(); // panels changed the room to fit into
+}
+pf.bar.querySelectorAll('.pf-toggle[data-panel]').forEach((b) => b.addEventListener('click', () => {
+  setPerfPanel(b.dataset.panel, !prefs.perform.panels[b.dataset.panel]);
 }));
+// The panels are lifted out of the preview while performing, so its fold
+// listener no longer sees them; the strip handles its own folds and Hide.
+pf.panels.addEventListener('click', (e) => {
+  const hide = e.target.closest('.pf-panel-hide');
+  if (hide) { setPerfPanel(hide.dataset.hide, false); return; }
+  if (!onFoldClick(e)) return;
+  applyPerfLayout(); // a fold changes the height left for the chart
+  if (prefs.perform.autoFit) perfAutoFit();
+});
 // Re-fitting is a burst of measurements, so let a drag settle before redoing it.
 let pfResizeTimer = null;
 window.addEventListener('resize', () => {

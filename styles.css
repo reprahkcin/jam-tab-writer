@@ -1950,19 +1950,45 @@ body.performing { overflow: hidden; }
   align-items: flex-start;
   gap: 22px;
   padding: 10px 16px;
-  overflow-x: auto;
+  /* A reference strip, never the main event: the chart keeps most of the
+     screen, and a tall ensemble scrolls inside its share. */
+  flex: 0 0 auto;
+  max-height: 34%;
+  overflow: auto;
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
 .perform-panels.hidden { display: none; }
 .pf-panel[hidden] { display: none; }
+.pf-panel { flex: 1 1 auto; min-width: 0; }
 .pf-panel-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* Stays put while the strip scrolls, so Hide is always in reach. */
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  padding: 4px 0;
+  background: var(--panel-2);
   font: 700 11px system-ui, sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--muted);
   margin-bottom: 6px;
 }
+.pf-panel-hide {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  padding: 3px 9px;
+  font: 400 12px system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.pf-panel-hide:hover { background: var(--hover); }
 /* Diagrams sit in a row inside each panel. */
 .pf-panel .chord-diagrams { display: flex; gap: 12px; flex-wrap: nowrap; }
 
