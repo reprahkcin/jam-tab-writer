@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=156').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=157').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -6251,7 +6251,7 @@ function renderHelp() {
     ]],
     ['Recording & dictation', [
       [['R'], 'Start / stop a take (works anywhere, including performance mode)'],
-      [['P'], 'Performance mode: play / pause the chosen track (Home goes back to its start)'],
+      [['P'], 'Performance mode: play / pause the chosen track or take (Home goes back to its start)'],
       [['D'], 'Start dictating lyrics'],
       [['Esc'], 'Stop dictating'],
     ]],
@@ -6696,9 +6696,28 @@ const pfPlayEl = (id) => document.getElementById('pf-play-' + id);
 
 function pfPlayTrack() { return pfPlay.list.find((t) => t.id === pfPlay.id) || null; }
 
-// Rebuild the selector for the open song. A track that's still in the list
-// keeps playing; anything else stops, since it belongs to another song.
-async function pfPlayRefresh() {
+// The dock asks one question — what do you want to do? — and each answer is a
+// mode that shows only its own controls:
+//   practice  play a track and play along; nothing records
+//   with      record the microphone while a track plays in the headphones
+//   alone     record the microphone with nothing playing
+//   listen    play back takes, against the track they were recorded to
+const PF_MODES = ['practice', 'with', 'alone', 'listen'];
+function pfMode() { return PF_MODES.includes(prefs.perform.mode) ? prefs.perform.mode : 'practice'; }
+
+// What the picker offers in this mode: takes when listening back; otherwise the
+// tracks to play to — everything that isn't a take, or the takes themselves
+// when a song has nothing else yet.
+function pfModeList(mode = pfMode()) {
+  const takes = pfPlay.list.filter((t) => takeKind(t) === 'take');
+  if (mode === 'listen') return takes;
+  const tracks = pfPlay.list.filter((t) => takeKind(t) !== 'take');
+  return tracks.length ? tracks : takes;
+}
+
+// Reload the open song's audio and rebuild the picker for the current mode. A
+// track that's still on offer keeps playing; anything else stops.
+async function pfPlayRefresh(preferId) {
   const s = currentSong();
   const key = s ? songKey(s) : null;
   let all = await takesAll();
@@ -6707,22 +6726,49 @@ async function pfPlayRefresh() {
   const nums = capNumberTakes(mine);
   pfPlay.list = mine;
   pfPlay.key = key;
+  pfPlay.names = new Map(mine.map((t) =>
+    [t.id, t.label || `${TAKE_KINDS.find(([k]) => k === takeKind(t))[2]} ${nums.get(t.id) || 1}`]));
+  const m = pfMode();
+  const offer = pfModeList(m);
   const sel = pfPlayEl('track');
+  const opt = (t) => `<option value="${capAttr(t.id)}">${escapeHtml(pfPlay.names.get(t.id))} · ${capFmtTime(t.durMs || 0)}</option>`;
   let html = '';
-  for (const [k, many, one] of TAKE_KINDS) {
-    const group = mine.filter((t) => takeKind(t) === k);
-    if (!group.length) continue;
-    html += `<optgroup label="${capAttr(many)}">` + group.map((t) =>
-      `<option value="${capAttr(t.id)}">${escapeHtml(t.label || `${one} ${nums.get(t.id) || 1}`)} · ${capFmtTime(t.durMs || 0)}</option>`).join('') + '</optgroup>';
+  if (m === 'listen') html = offer.map(opt).join('');
+  else {
+    for (const [k, many] of TAKE_KINDS) {
+      const group = offer.filter((t) => takeKind(t) === k);
+      if (group.length) html += `<optgroup label="${capAttr(many)}">${group.map(opt).join('')}</optgroup>`;
+    }
   }
-  sel.innerHTML = html || '<option value="">No audio for this song</option>';
-  sel.disabled = !mine.length;
+  sel.innerHTML = html || `<option value="">${m === 'listen' ? 'No takes yet — record one' : 'No tracks for this song yet'}</option>`;
+  sel.disabled = !offer.length;
+  sel.title = m === 'listen' ? 'Which take to hear' : 'Which track to play';
   if (!prefs.perform.tracks) prefs.perform.tracks = {};
-  // Stay on what's loaded; else the track last used for this song; else the
-  // first in the list, which is the newest of the most finished kind.
-  const want = [pfPlay.id, key && prefs.perform.tracks[key]].find((id) => id && mine.some((t) => t.id === id));
-  const first = sel.options[0] ? sel.options[0].value : '';
-  await pfPlayLoad(want || first || null, false);
+  // Asked for; else what's loaded; else this song's usual track; else the first
+  // on offer, which is the newest of the most finished kind.
+  const want = [preferId, pfPlay.id, m !== 'listen' && key && prefs.perform.tracks[key]]
+    .find((id) => id && offer.some((t) => t.id === id));
+  await pfPlayLoad(want || (offer[0] ? offer[0].id : null), false);
+}
+
+async function pfSetMode(m, preferId) {
+  if (cap.on || !PF_MODES.includes(m)) return;
+  pfPlay.audio.pause();
+  prefs.perform.mode = m;
+  if (m === 'with' || m === 'alone') prefs.perform.recMode = m;
+  savePrefs();
+  pfModePaint();
+  await pfPlayRefresh(preferId);
+  pfPlay.audio.currentTime = 0;
+  pfPlayPaint();
+}
+function pfModePaint() {
+  const m = pfMode();
+  capEl('pf-rec').dataset.mode = m;
+  document.querySelectorAll('#pf-rec .pf-mode').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.mode === m ? 'true' : 'false');
+    b.disabled = cap.on;
+  });
 }
 
 async function pfPlayLoad(id, remember = true) {
@@ -6744,7 +6790,7 @@ async function pfPlayLoad(id, remember = true) {
     await pfBackLoad();
   }
   if (id) sel.value = id;
-  if (remember && id && pfPlay.key) { prefs.perform.tracks[pfPlay.key] = id; savePrefs(); }
+  if (remember && id && pfPlay.key && pfMode() !== 'listen') { prefs.perform.tracks[pfPlay.key] = id; savePrefs(); }
   pfPlayPaint();
 }
 
@@ -6769,11 +6815,11 @@ function pfPlayPaint() {
   capEl('pf-play-with-wrap').hidden = !pfPlay.backInfo;
   pfPlayEl('with').checked = pfPlay.review;
   if (pfPlay.backInfo) pfPlayEl('with-label').textContent = 'with ' + (pfTrackName(pfPlay.backInfo.id) || 'its track');
-  // Record's options: nothing to play along to without a track, no count-in
-  // without playing it, and neither changes mid-take.
-  const recTrack = capEl('pf-rec-track');
-  recTrack.disabled = !has || cap.on;
-  pfPlayEl('count').disabled = !has || cap.on || !recTrack.checked;
+  // Nothing to record to without a track; and the job doesn't change mid-take.
+  capEl('pf-rec-toggle').disabled = pfMode() === 'with' && !has && !cap.on;
+  pfPlayEl('count').disabled = cap.on;
+  pfPlayEl('track').disabled = cap.on || !pfModeList().length;
+  pfModePaint();
   const loop = pfPlayEl('loop');
   loop.classList.toggle('on', a.loop);
   loop.setAttribute('aria-pressed', a.loop ? 'true' : 'false');
@@ -6817,11 +6863,8 @@ function pfStampBacking() {
 }
 pfPlay.audio.addEventListener('playing', pfStampBacking);
 
-// The name a track goes by in the Listen list, without its length.
-function pfTrackName(id) {
-  const o = [...pfPlayEl('track').options].find((x) => x.value === id);
-  return o ? o.textContent.split(' · ')[0] : '';
-}
+// The name a track or take goes by in the picker, without its length.
+function pfTrackName(id) { return (pfPlay.names && pfPlay.names.get(id)) || ''; }
 
 // The line above the dock. `hearId` adds a button that plays that take.
 function pfStatus(msg, hearId) {
@@ -6836,12 +6879,22 @@ function pfStatus(msg, hearId) {
   if (msg && !cap.on) pfPlay.statusTimer = setTimeout(() => { if (!cap.on) pfStatus(''); }, hearId ? 15000 : 8000);
 }
 
-// The dock's one Record button (and R): what it does is whatever the two
-// ticks beside it say.
+// The Record button, and R. In a recording mode it does what that mode says;
+// pressed from Practice or Listen, R goes to the recording mode last used.
 async function pfRecord() {
   if (cap.on) { await captureStop(); return; }
-  if (capEl('pf-rec-track').checked && pfPlayTrack()) { await pfRecWithTrack(); return; }
-  pfPlay.audio.pause(); // "Play track" is off, so the take is made in silence
+  let m = pfMode();
+  if (m !== 'with' && m !== 'alone') {
+    m = prefs.perform.recMode === 'alone' || !pfModeList('with').length ? 'alone' : 'with';
+    await pfSetMode(m);
+  }
+  if (m === 'with') {
+    if (!pfPlayTrack()) { capSetStatus('This song has no track to record with yet. Choose “Record alone”, or add audio to the song first.'); return; }
+    pfPlay.audio.currentTime = 0; // a take with a track always starts at its top
+    await pfRecWithTrack();
+    return;
+  }
+  pfPlay.audio.pause();
   await captureStart();
   if (cap.on) capSetStatus('Recording your microphone. Nothing is playing.');
 }
@@ -6965,19 +7018,16 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
   navigator.mediaDevices.addEventListener('devicechange', () => { if (perf.open) { void pfLoadOutputs(); void pfApplySink(); } });
 }
 
-capEl('pf-rec-track').checked = prefs.perform.recTrack !== false;
-capEl('pf-rec-track').addEventListener('change', (e) => {
-  prefs.perform.recTrack = e.target.checked;
-  savePrefs();
-  pfPlayPaint();
-  e.target.blur();
-});
+document.querySelectorAll('#pf-rec .pf-mode').forEach((b) => b.addEventListener('click', (e) => {
+  void pfSetMode(b.dataset.mode);
+  e.currentTarget.blur();
+}));
+capEl('pf-rec').dataset.mode = pfMode(); // painted in full when performance mode opens
 capEl('pf-rec-hear').addEventListener('click', async () => {
   const id = pfPlay.hearId;
   pfStatus('');
   if (!id || cap.on) return;
-  await pfPlayLoad(id, false); // a listen, not a change of practice track
-  pfPlay.audio.currentTime = 0;
+  await pfSetMode('listen', id);
   pfPlayToggle();
 });
 pfPlayEl('with').addEventListener('change', (e) => {
@@ -8077,7 +8127,7 @@ async function captureStop() {
   // list does, say what's in it, and offer it without changing what's selected.
   if (typeof perf !== 'undefined' && perf.open) {
     void pfPlayRefresh().then(() => {
-      pfStatus(`Saved as ${pfTrackName(take.id) || take.name} — your microphone only${take.backing ? ', lined up with its track' : ''}.`, take.id);
+      pfStatus(`Saved as ${pfTrackName(take.id) || take.name} — your microphone only. Find it under “Listen to takes”.`, take.id);
     });
   }
 }

@@ -2294,9 +2294,21 @@ body.performing { overflow: hidden; }
   transition: opacity 0.35s ease;
 }
 .pf-sec { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.pf-sec-h { font: 700 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
-.pf-sec-listen { color: var(--accent); }
-.pf-sec-record { color: #d97a6b; }
+/* The four jobs. The chosen one is filled in; the rest stay quiet. */
+.pf-modes { display: flex; flex: 0 0 auto; background: var(--panel); border-radius: var(--r-ctl); padding: 2px; gap: 2px; }
+.pf-mode {
+  background: none; color: var(--muted); border: none; border-radius: calc(var(--r-ctl) - 1px);
+  padding: 6px 11px; cursor: pointer; font: 600 13px system-ui, sans-serif; white-space: nowrap;
+}
+.pf-mode:hover:not(:disabled) { color: var(--text); }
+.pf-mode[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.pf-mode:disabled { opacity: 0.4; cursor: default; }
+.pf-mode:disabled[aria-pressed="true"] { opacity: 1; }
+/* Only the chosen job's controls are on screen. */
+.pf-rec[data-mode="practice"] [data-m]:not([data-m~="practice"]),
+.pf-rec[data-mode="with"] [data-m]:not([data-m~="with"]),
+.pf-rec[data-mode="alone"] [data-m]:not([data-m~="alone"]),
+.pf-rec[data-mode="listen"] [data-m]:not([data-m~="listen"]) { display: none; }
 .pf-rec-toggle {
   background: var(--panel); color: var(--text); border: 1px solid var(--line);
   border-radius: var(--r-ctl); padding: 7px 13px; cursor: pointer;
@@ -2305,15 +2317,14 @@ body.performing { overflow: hidden; }
 .pf-rec-toggle:hover { background: var(--hover); }
 .pf-rec-toggle.on, .pf-rec-toggle.on:hover { background: #d97a6b; border-color: #d97a6b; color: #fff; }
 .pf-rec-time { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 34px; }
-.pf-rec-meter { width: 64px; flex: 0 0 auto; background: var(--panel); }
+.pf-rec-meter { width: 90px; flex: 0 0 auto; background: var(--panel); }
 .pf-check { display: flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; font-size: 12px; }
 .pf-check input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 .pf-check:has(input:disabled) { opacity: 0.45; cursor: default; }
 .pf-check[hidden] { display: none; }
 #pf-play-with-label { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-.pf-vol { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
 .pf-play-track {
-  max-width: 180px; background: var(--panel); color: var(--text);
+  max-width: 220px; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: var(--r-ctl);
   padding: 6px 8px; font: 13px system-ui, sans-serif;
 }
@@ -2326,8 +2337,7 @@ body.performing { overflow: hidden; }
 .pf-play-btn:disabled, .pf-play-seek:disabled { opacity: 0.4; cursor: default; }
 .pf-play-btn.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .pf-play-main { min-width: 42px; font-weight: 700; }
-.pf-play-seek { width: 150px; accent-color: var(--accent); }
-.pf-play-vol { width: 60px; accent-color: var(--muted); }
+.pf-play-seek { width: 170px; accent-color: var(--accent); }
 .pf-play-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 78px; }
 /* What just happened, said in a line that sits on top of the dock. */
 .pf-dock-status {
@@ -2362,7 +2372,9 @@ body.performing { overflow: hidden; }
   .pf-sec { flex: 1 1 100%; flex-wrap: wrap; }
   .pf-play-track { flex: 1 1 0; min-width: 0; max-width: none; }
   .pf-play-seek { flex: 1 1 0; min-width: 40px; width: auto; }
-  .pf-vol, .pf-play-time { display: none; }
+  .pf-play-time { display: none; }
+  .pf-modes { flex: 1 1 100%; flex-wrap: wrap; }
+  .pf-mode { flex: 1 1 40%; }
   .pf-play-setup { right: auto; left: 0; }
 }
 .cap-dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; animation: cap-blink 1.1s ease-in-out infinite; }
