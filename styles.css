@@ -2364,6 +2364,8 @@ body.performing { overflow: hidden; }
 .pf-setup-ends input { width: 130px; accent-color: var(--accent); }
 .pf-setup-note { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .pf-setup-note.warn { color: #e0a070; }
+.pf-setup-note[hidden] { display: none; }
+.pf-setup-note .pf-play-btn { margin-top: 6px; display: block; }
 /* Idle and the mouse is still: step back, but stay findable. Never while rolling. */
 .perform-overlay.immersive .pf-rec:not(.rolling):not(.setup-open):not(.has-status):not(:hover) { opacity: 0.6; }
 .pf-rec.rolling { border-color: #d97a6b; }

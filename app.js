@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=158').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=159').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -6818,6 +6818,7 @@ function pfPlayPaint() {
   // Nothing to record to without a track; and the job doesn't change mid-take.
   capEl('pf-rec-toggle').disabled = pfMode() === 'with' && !has && !cap.on;
   pfPlayEl('count').disabled = cap.on;
+  pfPlayEl('in').disabled = cap.on; // a take keeps the microphone it started on
   pfPlayEl('track').disabled = cap.on || !pfModeList().length;
   pfModePaint();
   const loop = pfPlayEl('loop');
@@ -7015,7 +7016,7 @@ async function pfLoadOutputs() {
   pfPaintAdvice();
 }
 if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-  navigator.mediaDevices.addEventListener('devicechange', () => { if (perf.open) { void pfLoadOutputs(); void pfApplySink(); } });
+  navigator.mediaDevices.addEventListener('devicechange', () => { if (perf.open) { void pfLoadOutputs(); void pfApplySink(); void capLoadDevices(); } });
 }
 
 document.querySelectorAll('#pf-rec .pf-mode').forEach((b) => b.addEventListener('click', (e) => {
@@ -7059,7 +7060,7 @@ pfPlayEl('setup-btn').addEventListener('click', (e) => {
   e.currentTarget.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
   e.currentTarget.classList.toggle('on', !box.hidden);
   capEl('pf-rec').classList.toggle('setup-open', !box.hidden); // an open panel never dims
-  if (!box.hidden) void pfLoadOutputs();
+  if (!box.hidden) { void pfLoadOutputs(); void capLoadDevices(); }
   e.currentTarget.blur();
 });
 pfPlayEl('out').addEventListener('change', (e) => {
@@ -7913,20 +7914,32 @@ async function capBlobToWav(blob) {
 
 // Device labels stay blank until mic permission has been granted once, so the
 // list is only meaningful after the first successful getUserMedia.
+// The same list fills both pickers: the Record panel's and the one in
+// performance mode's Sound panel. They set one shared choice.
+const CAP_DEVICE_PICKERS = ['cap-device', 'pf-play-in'];
 async function capLoadDevices() {
-  const sel = capEl('cap-device');
-  if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
   let devs = [];
   try { devs = await navigator.mediaDevices.enumerateDevices(); } catch { return; }
-  const inputs = devs.filter((d) => d.kind === 'audioinput');
+  const inputs = devs.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
   const named = inputs.some((d) => d.label);
   cap.devicesLoaded = named;
   const want = prefs.capture.deviceId || '';
-  sel.innerHTML = '<option value="">Default input</option>' + inputs.map((d, i) =>
+  const here = want && inputs.some((d) => d.deviceId === want);
+  let html = '<option value="">Default input</option>' + inputs.map((d, i) =>
     `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label || 'Input ' + (i + 1))}</option>`).join('');
-  // Keep the remembered choice selected if that interface is still plugged in.
-  if (want && inputs.some((d) => d.deviceId === want)) sel.value = want;
-  else if (want) capSetStatus(`${prefs.capture.deviceLabel || 'Saved input'} isn't connected — using the default.`);
+  // A remembered interface that's unplugged stays in the list, marked, so the
+  // choice isn't silently forgotten; recording falls back to the default.
+  if (want && !here) html += `<option value="${escapeHtml(want)}">${escapeHtml(prefs.capture.deviceLabel || 'Saved input')} (not connected)</option>`;
+  for (const id of CAP_DEVICE_PICKERS) {
+    const sel = capEl(id);
+    if (!sel) continue;
+    sel.innerHTML = html;
+    sel.value = want;
+  }
+  const note = capEl('pf-play-in-note');
+  if (note) note.hidden = named || !inputs.length;
+  if (want && !here) capSetStatus(`${prefs.capture.deviceLabel || 'Saved input'} isn't connected — using the default.`);
   if (!named) capSetStatus('Allow microphone access once and your interfaces will be listed by name.');
 }
 
@@ -8908,11 +8921,27 @@ document.getElementById('cap-expand').addEventListener('click', () => {
   savePrefs();
   capPaintExpand();
 });
-document.getElementById('cap-device').addEventListener('change', (e) => {
-  prefs.capture.deviceId = e.target.value || null;
-  prefs.capture.deviceLabel = e.target.selectedOptions[0] ? e.target.selectedOptions[0].textContent : '';
-  savePrefs();
-  capSetStatus(prefs.capture.deviceId ? `Armed: ${prefs.capture.deviceLabel}` : 'Armed: default input');
+for (const id of CAP_DEVICE_PICKERS) {
+  document.getElementById(id).addEventListener('change', (e) => {
+    prefs.capture.deviceId = e.target.value || null;
+    prefs.capture.deviceLabel = e.target.value && e.target.selectedOptions[0]
+      ? e.target.selectedOptions[0].textContent.replace(/ \(not connected\)$/, '') : '';
+    savePrefs();
+    for (const other of CAP_DEVICE_PICKERS) capEl(other).value = e.target.value; // keep the two in step
+    capSetStatus(prefs.capture.deviceId ? `Microphone: ${prefs.capture.deviceLabel}` : 'Microphone: default input');
+    if (id === 'pf-play-in') e.target.blur();
+  });
+}
+// Device names are withheld until the page has been allowed a microphone, so
+// offer that up front instead of making someone record a throwaway take.
+document.getElementById('pf-play-in-allow').addEventListener('click', async (e) => {
+  e.preventDefault();
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    st.getTracks().forEach((t) => t.stop());
+  } catch { capSetStatus('Microphone access was denied. Allow it in the browser’s site settings to record.'); return; }
+  await capLoadDevices();
+  if (typeof pfLoadOutputs === 'function') void pfLoadOutputs(); // output names unlock with it
 });
 // Show the format that will actually be recorded — the selector used to sit
 // on its HTML default while the saved preference said otherwise.
