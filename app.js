@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=154').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=155').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -4304,20 +4304,23 @@ function applyTimeToMetro(s) {
 }
 
 // A short beep at scheduled AudioContext time t.
-function beepAt(ctx, t, accent) {
+function beepAt(ctx, t, accent, dest) {
   const osc = ctx.createOscillator(), g = ctx.createGain();
   osc.frequency.value = accent ? 1600 : 1000;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(accent ? 0.4 : 0.25, t + 0.001);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-  osc.connect(g); g.connect(ctx.destination);
+  osc.connect(g); g.connect(dest || ctx.destination);
   osc.start(t); osc.stop(t + 0.06);
 }
 
+// Counts one bar. Returns how long until the downbeat after it, in ms, and
+// leaves `countIn.cancel` set so a count in progress can be cut short.
 let countCtx = null;
 function countIn() {
   const s = currentSong();
-  if (!s) return;
+  if (!s) return 0;
+  if (countIn.cancel) countIn.cancel();
   const bpm = s.tempo || DEFAULT_TEMPO;
   // One bar of the song's meter. Tempo is always quarter notes, so a count in
   // eighths (6/8, 7/8) clicks twice as fast as one in quarters.
@@ -4326,16 +4329,35 @@ function countIn() {
   const counts = ti.counts;
   const ctx = countCtx || (countCtx = new (window.AudioContext || window.webkitAudioContext)());
   if (ctx.state === 'suspended') ctx.resume();
+  // In performance mode the clicks follow the track to the chosen headphones.
+  if (typeof perf !== 'undefined' && perf.open && ctx.setSinkId) {
+    ctx.setSinkId(prefs.perform.outId || '').catch(() => { /* stays on the system output */ });
+  }
   const t0 = ctx.currentTime + 0.12;
   let overlay = document.getElementById('count-overlay');
-  if (!overlay) { overlay = document.createElement('div'); overlay.id = 'count-overlay'; overlay.className = 'count-overlay'; document.body.appendChild(overlay); }
+  if (!overlay) { overlay = document.createElement('div'); overlay.id = 'count-overlay'; overlay.className = 'count-overlay'; }
+  // Fullscreen paints only its own subtree, so the numbers go inside it.
+  const host = document.fullscreenElement || (typeof perf !== 'undefined' && perf.open ? pf.overlay : document.body);
+  if (overlay.parentElement !== host) host.appendChild(overlay);
   overlay.hidden = false; overlay.textContent = '';
+  const out = ctx.createGain();
+  out.connect(ctx.destination);
+  const timers = [];
   for (let i = 0; i < counts; i++) {
-    beepAt(ctx, t0 + i * beat, i === 0 || (ti.compound && i % 3 === 0));
+    beepAt(ctx, t0 + i * beat, i === 0 || (ti.compound && i % 3 === 0), out);
     const ms = Math.max(0, (t0 + i * beat - ctx.currentTime) * 1000);
-    setTimeout(() => { overlay.textContent = String(i + 1); }, ms);
+    timers.push(setTimeout(() => { overlay.textContent = String(i + 1); }, ms));
   }
-  setTimeout(() => { overlay.hidden = true; }, Math.max(0, (t0 + counts * beat - ctx.currentTime) * 1000));
+  const total = Math.max(0, (t0 + counts * beat - ctx.currentTime) * 1000);
+  const done = () => {
+    timers.forEach(clearTimeout);
+    out.disconnect(); // silences any clicks still queued
+    overlay.hidden = true;
+    countIn.cancel = null;
+  };
+  timers.push(setTimeout(done, total));
+  countIn.cancel = done;
+  return total;
 }
 
 // ---- Import / Export -------------------------------------------------------
@@ -4812,7 +4834,7 @@ el.shapeGoal.addEventListener('change', () => {
 });
 document.getElementById('tempo-up').addEventListener('click', () => bumpTempo(5));
 document.getElementById('tempo-down').addEventListener('click', () => bumpTempo(-5));
-document.getElementById('count-in-btn').addEventListener('click', countIn);
+document.getElementById('count-in-btn').addEventListener('click', () => { countIn(); });
 el.songTuning.addEventListener('change', () => {
   const s = currentSong();
   if (!s) return;
@@ -6800,6 +6822,17 @@ async function pfRecWithTrack() {
   await captureStart();
   if (!cap.on) { cap.withTrack = false; return; }
   capPaintTransport();
+  // The take is already rolling through the count, so a pickup is caught; the
+  // stamp records where the track joined, which keeps the two lined up later.
+  if (prefs.perform.countIn !== false) {
+    const ms = countIn();
+    if (ms) {
+      capSetStatus('Counting in…');
+      await new Promise((resolve) => { cap.countTimer = setTimeout(resolve, ms); cap.countSkip = resolve; });
+      cap.countTimer = cap.countSkip = null;
+      if (!cap.on || !cap.withTrack) return; // stopped during the count
+    }
+  }
   try { await a.play(); }
   catch { capSetStatus('Recording, but the track wouldn’t play.'); return; }
   const warn = pfOutputWarning();
@@ -6924,6 +6957,8 @@ pfPlayEl('out').addEventListener('change', (e) => {
 pfPlayEl('balance').value = Math.round((typeof prefs.perform.balance === 'number' ? prefs.perform.balance : 0.5) * 100);
 pfPlayEl('balance').addEventListener('input', (e) => { prefs.perform.balance = e.target.value / 100; pfApplyVol(); });
 pfPlayEl('balance').addEventListener('change', (e) => { savePrefs(); e.target.blur(); });
+pfPlayEl('count').checked = prefs.perform.countIn !== false;
+pfPlayEl('count').addEventListener('change', (e) => { prefs.perform.countIn = e.target.checked; savePrefs(); e.target.blur(); });
 const pfTrimPaint = () => { pfPlayEl('trim-num').textContent = `${prefs.perform.trimMs || 0} ms earlier`; };
 pfPlayEl('trim').value = prefs.perform.trimMs || 0;
 pfTrimPaint();
@@ -7938,12 +7973,20 @@ async function captureStop() {
 
   const songKeyAtStart = cap.songKey, songTitleAtStart = cap.songTitle;
   const backing = cap.backing;
+  const midCount = !!cap.countTimer;
+  if (midCount) { // stopped mid count-in: no track ever started
+    clearTimeout(cap.countTimer);
+    if (countIn.cancel) countIn.cancel();
+    if (cap.countSkip) cap.countSkip();
+  }
   if (cap.withTrack) pfPlay.audio.pause(); // started together, stopped together
   cap.withTrack = false;
   cap.backing = null;
   capTeardown();
   capPaintTransport();
 
+  // Nothing but the count was captured; don't litter the song with it.
+  if (midCount) { capSetStatus('Count-in stopped — nothing saved.'); return; }
   if (!blob || blob.size < 1024) { capSetStatus('Nothing was captured — check the input level.'); return; }
 
   const take = {

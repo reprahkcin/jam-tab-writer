@@ -2338,6 +2338,8 @@ body.performing { overflow: hidden; }
 .pf-setup-ends { display: flex; align-items: center; gap: 8px; color: var(--text); font-variant-numeric: tabular-nums; }
 .pf-setup-ends input { width: 130px; accent-color: var(--accent); }
 .pf-setup-note { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.pf-setup-check { cursor: pointer; }
+.pf-setup-check input { width: 16px; height: 16px; accent-color: var(--accent); }
 .pf-setup-note.warn { color: #e0a070; }
 .pf-play-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 78px; }
 .pf-rec-status:empty { display: none; }
