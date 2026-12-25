@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1" />
   <meta name="theme-color" content="#1e1e1e" />
   <link rel="stylesheet" href="vendor/driver/driver.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=157" />
+  <link rel="stylesheet" href="styles.css?v=158" />
 </head>
 <body>
   <!-- Icon set for the header and pane controls. Inline so the app still works
@@ -598,7 +598,7 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
         <label class="pf-check" data-m="with" title="One bar of clicks at the song's tempo before the track starts">
           <input id="pf-play-count" type="checkbox" checked /><span>Count-in</span></label>
       </div>
-      <button id="pf-play-setup-btn" class="pf-play-btn pf-sound-btn" title="Headphones, volume, balance and timing" aria-expanded="false">&#127911; Sound</button>
+      <button id="pf-play-setup-btn" class="pf-play-btn pf-sound-btn" title="Headphones, volume, balance and timing" aria-label="Sound" aria-expanded="false">&#127911;<span> Sound</span></button>
       <!-- Where the track plays, and how a take is heard back against it. -->
       <div id="pf-play-setup" class="pf-play-setup" hidden>
         <label class="pf-setup-row">Headphones
@@ -785,15 +785,15 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
 
   <!-- Bump ?v= on every deploy so browsers fetch fresh JS/CSS (Pages caches
        these for 10 min otherwise). -->
-  <script src="chords.js?v=157"></script>
+  <script src="chords.js?v=158"></script>
   <!-- After chords.js: the theory charts are drawn with its renderers. -->
-  <script src="learn.js?v=157"></script>
-  <script src="pdf2cho.js?v=157"></script>
-  <script src="qr.js?v=157"></script>
+  <script src="learn.js?v=158"></script>
+  <script src="pdf2cho.js?v=158"></script>
+  <script src="qr.js?v=158"></script>
   <!-- The guided tour: driver.js 1.8.0 (MIT, vendored), then the example song and tour steps. -->
   <script src="vendor/driver/driver.js?v=1"></script>
-  <script src="tour.js?v=157"></script>
-  <script src="band.js?v=157"></script>
-  <script src="app.js?v=157"></script>
+  <script src="tour.js?v=158"></script>
+  <script src="band.js?v=158"></script>
+  <script src="app.js?v=158"></script>
 </body>
 </html>
