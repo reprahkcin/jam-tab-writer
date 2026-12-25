@@ -281,6 +281,7 @@ export async function uploadTake(t, songId) {
     songId, songTitle: t.songTitle || '', ts: t.ts, durMs: t.durMs || 0, ext: t.ext,
     mime: contentType, name: t.name, size: t.blob.size, by: userEmail() || '', kind: t.kind || '',
     label: t.label || '', tags: t.tags || [],
+    backing: t.backing || null, // which track it was recorded to, and where they met
   });
 }
 

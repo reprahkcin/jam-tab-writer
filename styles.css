@@ -2322,10 +2322,27 @@ body.performing { overflow: hidden; }
 .pf-play-main { min-width: 42px; font-weight: 700; }
 .pf-play-seek { width: 170px; accent-color: var(--accent); }
 .pf-play-vol { width: 64px; accent-color: var(--muted); }
+.pf-rec-toggle:disabled { opacity: 0.4; cursor: default; }
+.pf-play-setup {
+  position: absolute; left: 0; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 32px));
+  display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-surface);
+  padding: 12px 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.pf-play-setup[hidden] { display: none; }
+.pf-setup-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.pf-setup-row select {
+  flex: 1 1 0; min-width: 0; max-width: 220px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 5px 8px; font: 13px system-ui, sans-serif;
+}
+.pf-setup-ends { display: flex; align-items: center; gap: 8px; color: var(--text); font-variant-numeric: tabular-nums; }
+.pf-setup-ends input { width: 130px; accent-color: var(--accent); }
+.pf-setup-note { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.pf-setup-note.warn { color: #e0a070; }
 .pf-play-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 78px; }
 .pf-rec-status:empty { display: none; }
 /* Idle and the mouse is still: step back, but stay findable. Never while rolling. */
-.perform-overlay.immersive .pf-rec:not(.rolling):not(:hover) { opacity: 0.6; }
+.perform-overlay.immersive .pf-rec:not(.rolling):not(.setup-open):not(:hover) { opacity: 0.6; }
 .pf-rec.rolling { border-color: #d97a6b; }
 @media screen and (max-width: 760px) {
   .pf-rec { left: 8px; bottom: 8px; gap: 8px; max-width: calc(100% - 16px); flex-wrap: wrap; }

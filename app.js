@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=150').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=154').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -571,7 +571,7 @@ function mergeCloudTakes(local) {
     if (have.has(m.id)) continue;
     out.push({ id: m.id, songKey: 'local:' + m.songId, songTitle: m.songTitle, ts: m.ts, durMs: m.durMs,
       ext: m.ext, mime: m.mime, name: m.name, size: m.size, by: m.by, kind: m.kind || '',
-      label: m.label || '', tags: m.tags || [], remote: true });
+      label: m.label || '', tags: m.tags || [], backing: m.backing || null, remote: true });
   }
   return out;
 }
@@ -6364,6 +6364,7 @@ function closePerform() {
   stopAuto();
   stopPfScroll();
   pfPlay.audio.pause();
+  pfPlay.back.pause();
   perf.setlist = null;
   perf.open = false;
   document.removeEventListener('keydown', perfKeydown, true);
@@ -6717,6 +6718,7 @@ async function pfPlayLoad(id, remember = true) {
       if (url) pfPlay.audio.src = url;
     }
     pfPlay.audio.load();
+    await pfBackLoad();
   }
   if (id) sel.value = id;
   if (remember && id && pfPlay.key) { prefs.perform.tracks[pfPlay.key] = id; savePrefs(); }
@@ -6741,6 +6743,10 @@ function pfPlayPaint() {
   const dur = pfPlayDuration(), cur = has ? a.currentTime : 0;
   if (!pfPlay.dragging) pfPlayEl('seek').value = dur ? Math.round(cur / dur * 1000) : 0;
   pfPlayEl('time').textContent = `${capFmtTime(cur * 1000)} / ${capFmtTime(dur * 1000)}`;
+  pfPlayEl('with').hidden = !pfPlay.backInfo;
+  pfPlayEl('with').classList.toggle('on', pfPlay.review);
+  pfPlayEl('with').setAttribute('aria-pressed', pfPlay.review ? 'true' : 'false');
+  capEl('pf-rec-with').disabled = !has && !cap.on;
   const loop = pfPlayEl('loop');
   loop.classList.toggle('on', a.loop);
   loop.setAttribute('aria-pressed', a.loop ? 'true' : 'false');
@@ -6763,9 +6769,171 @@ function pfPlayRestart() {
 for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata', 'durationchange', 'emptied']) {
   pfPlay.audio.addEventListener(ev, pfPlayPaint);
 }
+
+// ---- Recording to a track, and hearing the take back against it ------------
+// The track goes to headphones while the microphone records only the player,
+// so takes stay dry. Each take remembers which track it was played to and the
+// moment the two met (`backing`: track id, track seconds, take seconds), which
+// is enough to line them up again afterwards without baking anything in.
+pfPlay.back = new Audio();
+pfPlay.back.preload = 'auto';
+pfPlay.backInfo = null;   // { id, pos, at } of the loaded take, when its track is still here
+pfPlay.backUrl = null;
+pfPlay.review = prefs.perform.review !== false;
+pfPlay.master = typeof prefs.perform.vol === 'number' ? Math.max(0, Math.min(1, prefs.perform.vol)) : 1;
+
+function pfStampBacking() {
+  if (!cap.on || cap.backing) return;
+  const a = pfPlay.audio, t = pfPlayTrack();
+  if (!t || a.paused || a.ended) return;
+  cap.backing = { id: t.id, pos: a.currentTime, at: (performance.now() - cap.startedPerf) / 1000 };
+}
+pfPlay.audio.addEventListener('playing', pfStampBacking);
+
+async function pfRecWithTrack() {
+  if (cap.on) { await captureStop(); return; }
+  const t = pfPlayTrack(), a = pfPlay.audio;
+  if (!t) { capSetStatus('Choose a track to record to first.'); return; }
+  a.pause();
+  if (a.ended) a.currentTime = 0;
+  cap.withTrack = true;
+  await captureStart();
+  if (!cap.on) { cap.withTrack = false; return; }
+  capPaintTransport();
+  try { await a.play(); }
+  catch { capSetStatus('Recording, but the track wouldn’t play.'); return; }
+  const warn = pfOutputWarning();
+  capSetStatus(warn || 'Recording to the track. Stop ends both.');
+}
+
+// The take's track, loaded on a second player and kept in step with the take.
+async function pfBackLoad() {
+  const k = pfPlay.back;
+  k.pause();
+  k.removeAttribute('src');
+  if (pfPlay.backUrl) { URL.revokeObjectURL(pfPlay.backUrl); pfPlay.backUrl = null; }
+  pfPlay.backInfo = null;
+  const t = pfPlayTrack();
+  const b = t && t.backing ? pfPlay.list.find((x) => x.id === t.backing.id) : null;
+  if (b) {
+    let url = '';
+    if (b.blob) { url = URL.createObjectURL(b.blob); pfPlay.backUrl = url; }
+    else if (b.remote) url = await cachedTakeUrl(b);
+    if (url && pfPlayTrack() === t) { k.src = url; pfPlay.backInfo = t.backing; }
+  }
+  k.load();
+  pfApplyVol();
+}
+
+function pfBackSync(force) {
+  const info = pfPlay.backInfo, a = pfPlay.audio, k = pfPlay.back;
+  if (!info || !pfPlay.review) { if (!k.paused) k.pause(); return; }
+  // The take runs late by the trip out to the headphones and back in.
+  const want = info.pos + (a.currentTime - info.at) - (prefs.perform.trimMs || 0) / 1000;
+  const inRange = want >= 0 && !(Number.isFinite(k.duration) && want >= k.duration);
+  if (a.paused || a.ended || !inRange) { if (!k.paused) k.pause(); return; }
+  if (force || k.paused || Math.abs(k.currentTime - want) > 0.08) k.currentTime = want;
+  if (k.paused) k.play().catch(() => { /* the take still plays on its own */ });
+}
+for (const ev of ['play', 'playing', 'pause', 'ended', 'seeked']) pfPlay.audio.addEventListener(ev, () => pfBackSync(true));
+pfPlay.audio.addEventListener('timeupdate', () => pfBackSync(false));
+
+function pfApplyVol() {
+  const bal = typeof prefs.perform.balance === 'number' ? prefs.perform.balance : 0.5;
+  const mixing = !!pfPlay.backInfo && pfPlay.review;
+  pfPlay.audio.volume = pfPlay.master * (mixing ? Math.min(1, 2 * (1 - bal)) : 1);
+  pfPlay.back.volume = pfPlay.master * Math.min(1, 2 * bal);
+}
+
+// Output routing: Chrome and Edge can send the track to a chosen device. Where
+// that isn't offered the track follows the system output and the picker says so.
+const PF_CAN_ROUTE = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
+function pfOutputWarning() {
+  const label = prefs.perform.outId ? (prefs.perform.outLabel || '') : '';
+  if (/bluetooth|airpods|buds|beats|bose|jabra|wh-|wf-/i.test(label)) {
+    return 'Bluetooth delays the track, so takes land late. Wired headphones keep them in time.';
+  }
+  if (/speaker/i.test(label)) return 'Speakers bleed into the microphone. Use wired headphones for a clean take.';
+  return '';
+}
+function pfPaintAdvice() {
+  const base = 'Use wired headphones: speakers bleed into the take, and Bluetooth adds a delay you’ll hear in its timing.';
+  const note = PF_CAN_ROUTE ? '' : ' This browser plays the track through the system output, so choose your headphones there.';
+  const warn = pfOutputWarning();
+  const box = pfPlayEl('advice');
+  box.textContent = (warn || base) + note;
+  box.classList.toggle('warn', !!warn);
+}
+async function pfApplySink() {
+  if (!PF_CAN_ROUTE) return;
+  const id = prefs.perform.outId || '';
+  try { await Promise.all([pfPlay.audio.setSinkId(id), pfPlay.back.setSinkId(id)]); }
+  catch {
+    if (id) capSetStatus(`${prefs.perform.outLabel || 'The saved output'} isn’t connected — the track is on the system output.`);
+  }
+}
+async function pfLoadOutputs() {
+  const sel = pfPlayEl('out');
+  sel.disabled = !PF_CAN_ROUTE;
+  let outs = [];
+  try {
+    outs = (await navigator.mediaDevices.enumerateDevices())
+      .filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications');
+  } catch { /* no device list here */ }
+  const want = prefs.perform.outId || '';
+  let html = '<option value="">System default</option>';
+  outs.forEach((d, i) => { html += `<option value="${capAttr(d.deviceId)}">${escapeHtml(d.label || 'Output ' + (i + 1))}</option>`; });
+  if (want && !outs.some((d) => d.deviceId === want)) {
+    html += `<option value="${capAttr(want)}">${escapeHtml(prefs.perform.outLabel || 'Saved output')} (not connected)</option>`;
+  }
+  sel.innerHTML = html;
+  sel.value = want;
+  pfPaintAdvice();
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', () => { if (perf.open) { void pfLoadOutputs(); void pfApplySink(); } });
+}
+
+capEl('pf-rec-with').addEventListener('click', (e) => { void pfRecWithTrack(); e.currentTarget.blur(); });
+pfPlayEl('with').addEventListener('click', (e) => {
+  pfPlay.review = !pfPlay.review;
+  prefs.perform.review = pfPlay.review;
+  savePrefs();
+  pfApplyVol();
+  pfBackSync(true);
+  pfPlayPaint();
+  e.currentTarget.blur();
+});
+pfPlayEl('setup-btn').addEventListener('click', (e) => {
+  const box = capEl('pf-play-setup');
+  box.hidden = !box.hidden;
+  e.currentTarget.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+  e.currentTarget.classList.toggle('on', !box.hidden);
+  capEl('pf-rec').classList.toggle('setup-open', !box.hidden); // an open panel never dims
+  if (!box.hidden) void pfLoadOutputs();
+  e.currentTarget.blur();
+});
+pfPlayEl('out').addEventListener('change', (e) => {
+  prefs.perform.outId = e.target.value || null;
+  prefs.perform.outLabel = e.target.value && e.target.selectedOptions[0] ? e.target.selectedOptions[0].textContent : '';
+  savePrefs();
+  void pfApplySink();
+  pfPaintAdvice();
+  e.target.blur();
+});
+pfPlayEl('balance').value = Math.round((typeof prefs.perform.balance === 'number' ? prefs.perform.balance : 0.5) * 100);
+pfPlayEl('balance').addEventListener('input', (e) => { prefs.perform.balance = e.target.value / 100; pfApplyVol(); });
+pfPlayEl('balance').addEventListener('change', (e) => { savePrefs(); e.target.blur(); });
+const pfTrimPaint = () => { pfPlayEl('trim-num').textContent = `${prefs.perform.trimMs || 0} ms earlier`; };
+pfPlayEl('trim').value = prefs.perform.trimMs || 0;
+pfTrimPaint();
+pfPlayEl('trim').addEventListener('input', (e) => { prefs.perform.trimMs = Number(e.target.value); pfTrimPaint(); pfBackSync(true); });
+pfPlayEl('trim').addEventListener('change', (e) => { savePrefs(); e.target.blur(); });
+
 pfPlay.audio.loop = !!prefs.perform.loop;
-pfPlay.audio.volume = typeof prefs.perform.vol === 'number' ? Math.max(0, Math.min(1, prefs.perform.vol)) : 1;
-pfPlayEl('vol').value = Math.round(pfPlay.audio.volume * 100);
+pfApplyVol();
+void pfApplySink();
+pfPlayEl('vol').value = Math.round(pfPlay.master * 100);
 // Arrow keys and Space turn pages here, so nothing in the strip keeps focus.
 pfPlayEl('track').addEventListener('change', (e) => { void pfPlayLoad(e.target.value || null); e.target.blur(); });
 pfPlayEl('toggle').addEventListener('click', (e) => { pfPlayToggle(); e.currentTarget.blur(); });
@@ -6789,7 +6957,7 @@ pfPlayEl('seek').addEventListener('change', (e) => {
   pfPlayPaint();
   e.target.blur();
 });
-pfPlayEl('vol').addEventListener('input', (e) => { pfPlay.audio.volume = e.target.value / 100; });
+pfPlayEl('vol').addEventListener('input', (e) => { pfPlay.master = e.target.value / 100; pfApplyVol(); });
 pfPlayEl('vol').addEventListener('change', (e) => {
   prefs.perform.vol = e.target.value / 100;
   savePrefs();
@@ -7702,6 +7870,9 @@ async function captureStart() {
   cap.songTitle = s ? (s.title || 'Untitled') : '';
   cap.on = true;
   cap.startedAt = Date.now();
+  cap.startedPerf = performance.now();
+  cap.backing = null;
+  pfStampBacking(); // a track already playing is what this take is played to
   capPaintTransport();
   capSetStatus(s ? `Recording to “${cap.songTitle}”…` : 'Recording — this take will be unfiled.');
   cap.timer = setInterval(capTick, 200);
@@ -7766,6 +7937,10 @@ async function captureStop() {
   }
 
   const songKeyAtStart = cap.songKey, songTitleAtStart = cap.songTitle;
+  const backing = cap.backing;
+  if (cap.withTrack) pfPlay.audio.pause(); // started together, stopped together
+  cap.withTrack = false;
+  cap.backing = null;
   capTeardown();
   capPaintTransport();
 
@@ -7782,6 +7957,7 @@ async function captureStop() {
     name: capTakeName(songTitleAtStart, ext),
     blob,
   };
+  if (backing) take.backing = backing;
   await takesPut(take);
   void uploadPendingTakes();
   const wrote = await capWriteToDisk(take);
@@ -7854,6 +8030,12 @@ function capPaintTransport() {
   }
   const pfRec = capEl('pf-rec');
   if (pfRec) pfRec.classList.toggle('rolling', cap.on);
+  const withBtn = capEl('pf-rec-with');
+  if (withBtn) {
+    const on = cap.on && !!cap.withTrack;
+    withBtn.innerHTML = on ? '&#9632; Stop' : '&#9679; + Track';
+    withBtn.classList.toggle('on', on);
+  }
   const ind = capEl('cap-indicator');
   if (ind) ind.hidden = !cap.on;
   const btn = document.getElementById('capture-btn');

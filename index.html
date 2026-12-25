@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1" />
   <meta name="theme-color" content="#1e1e1e" />
   <link rel="stylesheet" href="vendor/driver/driver.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=153" />
+  <link rel="stylesheet" href="styles.css?v=154" />
 </head>
 <body>
   <!-- Icon set for the header and pane controls. Inline so the app still works
@@ -571,6 +571,7 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
          a take can be started, watched and stopped without leaving the chart. -->
     <div id="pf-rec" class="pf-rec">
       <button id="pf-rec-toggle" class="pf-rec-toggle" title="Start or stop a take (R)">&#9679; Record</button>
+      <button id="pf-rec-with" class="pf-rec-toggle" title="Start the chosen track and a take together; stop ends both">&#9679; + Track</button>
       <span id="pf-rec-time" class="pf-rec-time">0:00</span>
       <div class="cap-meter pf-rec-meter" title="Input level"><div id="pf-rec-meter-fill" class="cap-meter-fill"></div></div>
       <!-- Backing track: any audio filed under the open song. -->
@@ -582,6 +583,24 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
         <span id="pf-play-time" class="pf-play-time">0:00 / 0:00</span>
         <button id="pf-play-loop" class="pf-play-btn" title="Loop this track" aria-label="Loop" aria-pressed="false">&#8635;</button>
         <input id="pf-play-vol" class="pf-play-vol" type="range" min="0" max="100" value="100" step="1" title="Track volume" aria-label="Track volume" />
+        <button id="pf-play-with" class="pf-play-btn" title="Hear this take against the track it was recorded to" aria-pressed="true" hidden>+ Track</button>
+        <button id="pf-play-setup-btn" class="pf-play-btn" title="Headphones, balance and timing" aria-label="Headphones, balance and timing" aria-expanded="false">&#127911;</button>
+      </div>
+      <!-- Where the track plays, and how a take is heard back against it. -->
+      <div id="pf-play-setup" class="pf-play-setup" hidden>
+        <label class="pf-setup-row">Track plays through
+          <select id="pf-play-out"><option value="">System default</option></select>
+        </label>
+        <div id="pf-play-advice" class="pf-setup-note"></div>
+        <label class="pf-setup-row">Listening back <span class="pf-setup-ends"><span>Take</span>
+          <input id="pf-play-balance" type="range" min="0" max="100" value="50" step="1" aria-label="Balance between the take and its track" />
+          <span>Track</span></span>
+        </label>
+        <label class="pf-setup-row">Take timing <span class="pf-setup-ends">
+          <input id="pf-play-trim" type="range" min="0" max="300" value="0" step="5" aria-label="Pull the take earlier, in milliseconds" />
+          <span id="pf-play-trim-num">0 ms earlier</span></span>
+        </label>
+        <div class="pf-setup-note">If your takes sound late against the track, pull them earlier until they sit in time.</div>
       </div>
       <span id="pf-rec-status" class="pf-rec-status"></span>
     </div>
@@ -751,15 +770,15 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
 
   <!-- Bump ?v= on every deploy so browsers fetch fresh JS/CSS (Pages caches
        these for 10 min otherwise). -->
-  <script src="chords.js?v=153"></script>
+  <script src="chords.js?v=154"></script>
   <!-- After chords.js: the theory charts are drawn with its renderers. -->
-  <script src="learn.js?v=153"></script>
-  <script src="pdf2cho.js?v=153"></script>
-  <script src="qr.js?v=153"></script>
+  <script src="learn.js?v=154"></script>
+  <script src="pdf2cho.js?v=154"></script>
+  <script src="qr.js?v=154"></script>
   <!-- The guided tour: driver.js 1.8.0 (MIT, vendored), then the example song and tour steps. -->
   <script src="vendor/driver/driver.js?v=1"></script>
-  <script src="tour.js?v=153"></script>
-  <script src="band.js?v=153"></script>
-  <script src="app.js?v=153"></script>
+  <script src="tour.js?v=154"></script>
+  <script src="band.js?v=154"></script>
+  <script src="app.js?v=154"></script>
 </body>
 </html>
