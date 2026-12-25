@@ -2300,13 +2300,39 @@ body.performing { overflow: hidden; }
 .pf-rec-toggle.on, .pf-rec-toggle.on:hover { background: #d97a6b; border-color: #d97a6b; color: #fff; }
 .pf-rec-time { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 34px; }
 .pf-rec-meter { width: 90px; flex: 0 0 auto; background: var(--panel); }
-.pf-rec-status { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pf-rec-status { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+/* Backing-track player, in the same strip as the recorder. */
+.pf-play {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding-left: 12px; border-left: 1px solid var(--line);
+}
+.pf-play-track {
+  max-width: 190px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--r-ctl);
+  padding: 6px 8px; font: 13px system-ui, sans-serif;
+}
+.pf-play-btn {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--r-ctl); padding: 6px 10px; min-width: 34px; cursor: pointer;
+  font: 13px system-ui, sans-serif; line-height: 1.2;
+}
+.pf-play-btn:hover:not(:disabled) { background: var(--hover); }
+.pf-play-btn:disabled, .pf-play-seek:disabled { opacity: 0.4; cursor: default; }
+.pf-play-btn.on { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pf-play-main { min-width: 42px; font-weight: 700; }
+.pf-play-seek { width: 170px; accent-color: var(--accent); }
+.pf-play-vol { width: 64px; accent-color: var(--muted); }
+.pf-play-time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; white-space: nowrap; min-width: 78px; }
 .pf-rec-status:empty { display: none; }
 /* Idle and the mouse is still: step back, but stay findable. Never while rolling. */
 .perform-overlay.immersive .pf-rec:not(.rolling):not(:hover) { opacity: 0.6; }
 .pf-rec.rolling { border-color: #d97a6b; }
 @media screen and (max-width: 760px) {
-  .pf-rec { left: 8px; bottom: 8px; gap: 8px; max-width: calc(100% - 16px); }
+  .pf-rec { left: 8px; bottom: 8px; gap: 8px; max-width: calc(100% - 16px); flex-wrap: wrap; }
+  .pf-play { flex: 1 1 100%; padding-left: 0; border-left: none; order: -1; }
+  .pf-play-track { flex: 1 1 0; min-width: 0; max-width: none; }
+  .pf-play-seek { flex: 1 1 0; min-width: 40px; width: auto; }
+  .pf-play-vol, .pf-play-time { display: none; }
   .pf-rec-meter { width: 54px; }
   .pf-rec-status { display: none; }
 }

@@ -6229,6 +6229,7 @@ function renderHelp() {
     ]],
     ['Recording & dictation', [
       [['R'], 'Start / stop a take (works anywhere, including performance mode)'],
+      [['P'], 'Performance mode: play / pause the chosen track (Home goes back to its start)'],
       [['D'], 'Start dictating lyrics'],
       [['Esc'], 'Stop dictating'],
     ]],
@@ -6332,6 +6333,7 @@ function openPerform() {
   // Anything still listening would type into a chart you can no longer see.
   if (typeof dict !== 'undefined' && dict.on) dictStop();
   perf.open = true;
+  void pfPlayRefresh();
   document.getElementById('pf-rec-status').textContent = '';
   pf.overlay.hidden = false;
   document.body.classList.add('performing');
@@ -6361,6 +6363,7 @@ function closePerform() {
   if (!perf.open) return;
   stopAuto();
   stopPfScroll();
+  pfPlay.audio.pause();
   perf.setlist = null;
   perf.open = false;
   document.removeEventListener('keydown', perfKeydown, true);
@@ -6566,6 +6569,7 @@ function perfChangeSong(dir) {
   selectSong(list[j].id);
   perfRenderPanels(currentSong());
   renderPerformBody();
+  void pfPlayRefresh();
   if (prefs.perform.autoFit) perfAutoFit(); // every song gets its own best size
 }
 
@@ -6609,6 +6613,10 @@ function perfKeydown(e) {
       e.preventDefault(); perfForward(); break;
     case 'ArrowLeft': case 'ArrowUp': case 'PageUp':
       e.preventDefault(); perfBack(); break;
+    case 'p': case 'P':
+      if (e.metaKey || e.ctrlKey || e.altKey) break;
+      e.preventDefault(); pfPlayToggle(); break;
+    case 'Home': e.preventDefault(); pfPlayRestart(); break;
     default: break;
   }
 }
@@ -6654,6 +6662,140 @@ function setPerfFont(d) {
 }
 
 document.getElementById('perform-btn').addEventListener('click', () => { perf.setlist = null; openPerform(); });
+// ---- Performance playback --------------------------------------------------
+// Practise against a demo, a stem or the take you just made without leaving the
+// chart: pick any audio filed under the open song, play it, loop it, scrub it.
+// One <audio> element, so Record can roll alongside it untouched.
+const pfPlay = { audio: new Audio(), list: [], id: null, url: null, key: null, dragging: false };
+pfPlay.audio.preload = 'metadata';
+const pfPlayEl = (id) => document.getElementById('pf-play-' + id);
+
+function pfPlayTrack() { return pfPlay.list.find((t) => t.id === pfPlay.id) || null; }
+
+// Rebuild the selector for the open song. A track that's still in the list
+// keeps playing; anything else stops, since it belongs to another song.
+async function pfPlayRefresh() {
+  const s = currentSong();
+  const key = s ? songKey(s) : null;
+  let all = await takesAll();
+  if (mode === 'cloud') all = mergeCloudTakes(all);
+  const mine = all.filter((t) => t.songKey && t.songKey === key).sort((a, b) => b.ts - a.ts);
+  const nums = capNumberTakes(mine);
+  pfPlay.list = mine;
+  pfPlay.key = key;
+  const sel = pfPlayEl('track');
+  let html = '';
+  for (const [k, many, one] of TAKE_KINDS) {
+    const group = mine.filter((t) => takeKind(t) === k);
+    if (!group.length) continue;
+    html += `<optgroup label="${capAttr(many)}">` + group.map((t) =>
+      `<option value="${capAttr(t.id)}">${escapeHtml(t.label || `${one} ${nums.get(t.id) || 1}`)} · ${capFmtTime(t.durMs || 0)}</option>`).join('') + '</optgroup>';
+  }
+  sel.innerHTML = html || '<option value="">No audio for this song</option>';
+  sel.disabled = !mine.length;
+  if (!prefs.perform.tracks) prefs.perform.tracks = {};
+  // Stay on what's loaded; else the track last used for this song; else the
+  // first in the list, which is the newest of the most finished kind.
+  const want = [pfPlay.id, key && prefs.perform.tracks[key]].find((id) => id && mine.some((t) => t.id === id));
+  const first = sel.options[0] ? sel.options[0].value : '';
+  await pfPlayLoad(want || first || null, false);
+}
+
+async function pfPlayLoad(id, remember = true) {
+  const sel = pfPlayEl('track');
+  if (id !== pfPlay.id || !id) {
+    pfPlay.audio.pause();
+    pfPlay.audio.removeAttribute('src');
+    if (pfPlay.url) { URL.revokeObjectURL(pfPlay.url); pfPlay.url = null; }
+    pfPlay.id = id;
+    const t = pfPlayTrack();
+    if (t) {
+      let url = '';
+      if (t.blob) { url = URL.createObjectURL(t.blob); pfPlay.url = url; }
+      else if (t.remote) url = await cachedTakeUrl(t);
+      if (pfPlay.id !== id) return; // a newer choice landed while this one resolved
+      if (url) pfPlay.audio.src = url;
+    }
+    pfPlay.audio.load();
+  }
+  if (id) sel.value = id;
+  if (remember && id && pfPlay.key) { prefs.perform.tracks[pfPlay.key] = id; savePrefs(); }
+  pfPlayPaint();
+}
+
+function pfPlayDuration() {
+  const d = pfPlay.audio.duration;
+  if (Number.isFinite(d) && d > 0) return d;
+  const t = pfPlayTrack();
+  return t && t.durMs ? t.durMs / 1000 : 0; // WAVs straight off the recorder report late
+}
+
+function pfPlayPaint() {
+  const a = pfPlay.audio, has = !!pfPlayTrack();
+  const playing = has && !a.paused && !a.ended;
+  const b = pfPlayEl('toggle');
+  b.innerHTML = playing ? '&#10074;&#10074;' : '&#9654;';
+  b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  b.classList.toggle('on', playing);
+  for (const id of ['toggle', 'restart', 'seek']) pfPlayEl(id).disabled = !has;
+  const dur = pfPlayDuration(), cur = has ? a.currentTime : 0;
+  if (!pfPlay.dragging) pfPlayEl('seek').value = dur ? Math.round(cur / dur * 1000) : 0;
+  pfPlayEl('time').textContent = `${capFmtTime(cur * 1000)} / ${capFmtTime(dur * 1000)}`;
+  const loop = pfPlayEl('loop');
+  loop.classList.toggle('on', a.loop);
+  loop.setAttribute('aria-pressed', a.loop ? 'true' : 'false');
+}
+
+function pfPlayToggle() {
+  const a = pfPlay.audio;
+  if (!pfPlayTrack()) return;
+  if (a.paused || a.ended) {
+    if (a.ended) a.currentTime = 0;
+    a.play().catch(() => capSetStatus('That track wouldn’t play — it may be offline or in a format this browser can’t read.'));
+  } else a.pause();
+}
+function pfPlayRestart() {
+  if (!pfPlayTrack()) return;
+  pfPlay.audio.currentTime = 0;
+  pfPlayPaint();
+}
+
+for (const ev of ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata', 'durationchange', 'emptied']) {
+  pfPlay.audio.addEventListener(ev, pfPlayPaint);
+}
+pfPlay.audio.loop = !!prefs.perform.loop;
+pfPlay.audio.volume = typeof prefs.perform.vol === 'number' ? Math.max(0, Math.min(1, prefs.perform.vol)) : 1;
+pfPlayEl('vol').value = Math.round(pfPlay.audio.volume * 100);
+// Arrow keys and Space turn pages here, so nothing in the strip keeps focus.
+pfPlayEl('track').addEventListener('change', (e) => { void pfPlayLoad(e.target.value || null); e.target.blur(); });
+pfPlayEl('toggle').addEventListener('click', (e) => { pfPlayToggle(); e.currentTarget.blur(); });
+pfPlayEl('restart').addEventListener('click', (e) => { pfPlayRestart(); e.currentTarget.blur(); });
+pfPlayEl('loop').addEventListener('click', (e) => {
+  pfPlay.audio.loop = !pfPlay.audio.loop;
+  prefs.perform.loop = pfPlay.audio.loop;
+  savePrefs();
+  pfPlayPaint();
+  e.currentTarget.blur();
+});
+pfPlayEl('seek').addEventListener('input', (e) => {
+  pfPlay.dragging = true;
+  const dur = pfPlayDuration();
+  pfPlayEl('time').textContent = `${capFmtTime(e.target.value / 1000 * dur * 1000)} / ${capFmtTime(dur * 1000)}`;
+});
+pfPlayEl('seek').addEventListener('change', (e) => {
+  const dur = pfPlayDuration();
+  if (dur) pfPlay.audio.currentTime = e.target.value / 1000 * dur;
+  pfPlay.dragging = false;
+  pfPlayPaint();
+  e.target.blur();
+});
+pfPlayEl('vol').addEventListener('input', (e) => { pfPlay.audio.volume = e.target.value / 100; });
+pfPlayEl('vol').addEventListener('change', (e) => {
+  prefs.perform.vol = e.target.value / 100;
+  savePrefs();
+  e.target.blur();
+});
+
 // ---- Phone performance auto-scroll ----------------------------------------
 // Scrolls the lyric column at a steady px/second so hands stay on the guitar.
 // Fractional pixels are accumulated so slow speeds still move smoothly.
@@ -7647,6 +7789,8 @@ async function captureStop() {
     ? `Saved ${take.name} — filed in the takes folder beside the chart.`
     : `Saved ${take.name}.`);
   void renderTakes();
+  // The take just made is the next thing worth hearing; keep what's playing.
+  if (typeof perf !== 'undefined' && perf.open) void pfPlayRefresh();
 }
 
 function capTeardown() {
