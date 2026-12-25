@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1" />
   <meta name="theme-color" content="#1e1e1e" />
   <link rel="stylesheet" href="vendor/driver/driver.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=155" />
+  <link rel="stylesheet" href="styles.css?v=156" />
 </head>
 <body>
   <!-- Icon set for the header and pane controls. Inline so the app still works
@@ -570,33 +570,44 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
     <!-- Recorder transport. Floats bottom-left and never fades out fully, so
          a take can be started, watched and stopped without leaving the chart. -->
     <div id="pf-rec" class="pf-rec">
-      <button id="pf-rec-toggle" class="pf-rec-toggle" title="Start or stop a take (R)">&#9679; Record</button>
-      <button id="pf-rec-with" class="pf-rec-toggle" title="Count in, then start the chosen track and a take together; stop ends both">&#9679; + Track</button>
-      <span id="pf-rec-time" class="pf-rec-time">0:00</span>
-      <div class="cap-meter pf-rec-meter" title="Input level"><div id="pf-rec-meter-fill" class="cap-meter-fill"></div></div>
-      <!-- Backing track: any audio filed under the open song. -->
-      <div class="pf-play" id="pf-play">
-        <select id="pf-play-track" class="pf-play-track" title="Audio filed under this song" aria-label="Track to play"></select>
+      <!-- What just happened, in words, above the controls. -->
+      <div id="pf-rec-status" class="pf-dock-status" hidden>
+        <span id="pf-rec-status-text"></span>
+        <button id="pf-rec-hear" class="pf-play-btn" hidden>&#9654; Hear it</button>
+      </div>
+      <!-- LISTEN: anything filed under the open song. Nothing here records. -->
+      <div class="pf-sec pf-play" id="pf-play" role="group" aria-label="Listen">
+        <span class="pf-sec-h pf-sec-listen">Listen</span>
+        <select id="pf-play-track" class="pf-play-track" title="What to listen to: the audio filed under this song" aria-label="What to listen to"></select>
         <button id="pf-play-restart" class="pf-play-btn" title="Back to the start (Home)" aria-label="Back to the start">&#9198;</button>
         <button id="pf-play-toggle" class="pf-play-btn pf-play-main" title="Play or pause (P)" aria-label="Play">&#9654;</button>
-        <input id="pf-play-seek" class="pf-play-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Position" />
+        <input id="pf-play-seek" class="pf-play-seek" type="range" min="0" max="1000" value="0" step="1" title="Position in the track" aria-label="Position" />
         <span id="pf-play-time" class="pf-play-time">0:00 / 0:00</span>
-        <button id="pf-play-loop" class="pf-play-btn" title="Loop this track" aria-label="Loop" aria-pressed="false">&#8635;</button>
-        <input id="pf-play-vol" class="pf-play-vol" type="range" min="0" max="100" value="100" step="1" title="Track volume" aria-label="Track volume" />
-        <button id="pf-play-with" class="pf-play-btn" title="Hear this take against the track it was recorded to" aria-pressed="true" hidden>+ Track</button>
-        <button id="pf-play-setup-btn" class="pf-play-btn" title="Headphones, balance and timing" aria-label="Headphones, balance and timing" aria-expanded="false">&#127911;</button>
+        <button id="pf-play-loop" class="pf-play-btn" title="Repeat when it reaches the end" aria-label="Repeat" aria-pressed="false">&#8635;</button>
+        <label class="pf-vol" title="Listening volume"><span>Vol</span>
+          <input id="pf-play-vol" class="pf-play-vol" type="range" min="0" max="100" value="100" step="1" aria-label="Listening volume" /></label>
+        <label id="pf-play-with-wrap" class="pf-check" title="Hear this take together with the track it was recorded to" hidden>
+          <input id="pf-play-with" type="checkbox" checked /><span id="pf-play-with-label">with its track</span></label>
       </div>
+      <!-- RECORD: the microphone only. The track is heard, never captured. -->
+      <div class="pf-sec pf-recsec" role="group" aria-label="Record your microphone">
+        <span class="pf-sec-h pf-sec-record" title="A take holds your microphone only. The track you play along to is never part of it.">Record mic</span>
+        <button id="pf-rec-toggle" class="pf-rec-toggle" title="Start or stop a take (R). Saves your microphone only.">&#9679; Record</button>
+        <span id="pf-rec-time" class="pf-rec-time" title="Length of this take">0:00</span>
+        <div class="cap-meter pf-rec-meter" title="Microphone level"><div id="pf-rec-meter-fill" class="cap-meter-fill"></div></div>
+        <label class="pf-check" title="Play the Listen track in your headphones while you record. It is not saved into the take.">
+          <input id="pf-rec-track" type="checkbox" checked /><span>Play track</span></label>
+        <label class="pf-check" title="One bar of clicks at the song's tempo before the track starts">
+          <input id="pf-play-count" type="checkbox" checked /><span>Count-in</span></label>
+      </div>
+      <button id="pf-play-setup-btn" class="pf-play-btn pf-sound-btn" title="Headphones, balance and timing" aria-expanded="false">&#127911; Sound</button>
       <!-- Where the track plays, and how a take is heard back against it. -->
       <div id="pf-play-setup" class="pf-play-setup" hidden>
-        <label class="pf-setup-row">Track plays through
+        <label class="pf-setup-row">Headphones
           <select id="pf-play-out"><option value="">System default</option></select>
         </label>
         <div id="pf-play-advice" class="pf-setup-note"></div>
-        <label class="pf-setup-row pf-setup-check" title="One bar of clicks at the song's tempo and time signature before the track starts">
-          <span>Count in before &ldquo;+ Track&rdquo;</span>
-          <input id="pf-play-count" type="checkbox" checked />
-        </label>
-        <label class="pf-setup-row">Listening back <span class="pf-setup-ends"><span>Take</span>
+        <label class="pf-setup-row">Take with its track <span class="pf-setup-ends"><span>Take</span>
           <input id="pf-play-balance" type="range" min="0" max="100" value="50" step="1" aria-label="Balance between the take and its track" />
           <span>Track</span></span>
         </label>
@@ -606,7 +617,6 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
         </label>
         <div class="pf-setup-note">If your takes sound late against the track, pull them earlier until they sit in time.</div>
       </div>
-      <span id="pf-rec-status" class="pf-rec-status"></span>
     </div>
     <div id="perform-panels" class="perform-panels"></div>
     <div id="perform-viewport" class="perform-viewport">
@@ -774,15 +784,15 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
 
   <!-- Bump ?v= on every deploy so browsers fetch fresh JS/CSS (Pages caches
        these for 10 min otherwise). -->
-  <script src="chords.js?v=155"></script>
+  <script src="chords.js?v=156"></script>
   <!-- After chords.js: the theory charts are drawn with its renderers. -->
-  <script src="learn.js?v=155"></script>
-  <script src="pdf2cho.js?v=155"></script>
-  <script src="qr.js?v=155"></script>
+  <script src="learn.js?v=156"></script>
+  <script src="pdf2cho.js?v=156"></script>
+  <script src="qr.js?v=156"></script>
   <!-- The guided tour: driver.js 1.8.0 (MIT, vendored), then the example song and tour steps. -->
   <script src="vendor/driver/driver.js?v=1"></script>
-  <script src="tour.js?v=155"></script>
-  <script src="band.js?v=155"></script>
-  <script src="app.js?v=155"></script>
+  <script src="tour.js?v=156"></script>
+  <script src="band.js?v=156"></script>
+  <script src="app.js?v=156"></script>
 </body>
 </html>

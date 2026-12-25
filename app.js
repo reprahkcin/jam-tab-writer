@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=155').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=156').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -6280,7 +6280,8 @@ document.addEventListener('keydown', (e) => {
   // reload, and a modifier means you meant something else.
   if ((e.key === 'r' || e.key === 'R') && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
-    void captureToggle();
+    // In performance mode R is the dock's Record button, track and count-in included.
+    void (perf.open ? pfRecord() : captureToggle());
   }
   // "D" starts dictation. Only a start: once it's running your caret is in the
   // editor, so stopping goes through Esc or the button instead of a bare letter.
@@ -6356,7 +6357,7 @@ function openPerform() {
   if (typeof dict !== 'undefined' && dict.on) dictStop();
   perf.open = true;
   void pfPlayRefresh();
-  document.getElementById('pf-rec-status').textContent = '';
+  pfStatus('');
   pf.overlay.hidden = false;
   document.body.classList.add('performing');
   pf.colNum.textContent = prefs.perform.cols;
@@ -6765,10 +6766,14 @@ function pfPlayPaint() {
   const dur = pfPlayDuration(), cur = has ? a.currentTime : 0;
   if (!pfPlay.dragging) pfPlayEl('seek').value = dur ? Math.round(cur / dur * 1000) : 0;
   pfPlayEl('time').textContent = `${capFmtTime(cur * 1000)} / ${capFmtTime(dur * 1000)}`;
-  pfPlayEl('with').hidden = !pfPlay.backInfo;
-  pfPlayEl('with').classList.toggle('on', pfPlay.review);
-  pfPlayEl('with').setAttribute('aria-pressed', pfPlay.review ? 'true' : 'false');
-  capEl('pf-rec-with').disabled = !has && !cap.on;
+  capEl('pf-play-with-wrap').hidden = !pfPlay.backInfo;
+  pfPlayEl('with').checked = pfPlay.review;
+  if (pfPlay.backInfo) pfPlayEl('with-label').textContent = 'with ' + (pfTrackName(pfPlay.backInfo.id) || 'its track');
+  // Record's options: nothing to play along to without a track, no count-in
+  // without playing it, and neither changes mid-take.
+  const recTrack = capEl('pf-rec-track');
+  recTrack.disabled = !has || cap.on;
+  pfPlayEl('count').disabled = !has || cap.on || !recTrack.checked;
   const loop = pfPlayEl('loop');
   loop.classList.toggle('on', a.loop);
   loop.setAttribute('aria-pressed', a.loop ? 'true' : 'false');
@@ -6812,11 +6817,44 @@ function pfStampBacking() {
 }
 pfPlay.audio.addEventListener('playing', pfStampBacking);
 
+// The name a track goes by in the Listen list, without its length.
+function pfTrackName(id) {
+  const o = [...pfPlayEl('track').options].find((x) => x.value === id);
+  return o ? o.textContent.split(' · ')[0] : '';
+}
+
+// The line above the dock. `hearId` adds a button that plays that take.
+function pfStatus(msg, hearId) {
+  const box = capEl('pf-rec-status');
+  capEl('pf-rec-status-text').textContent = msg || '';
+  pfPlay.hearId = hearId || null;
+  capEl('pf-rec-hear').hidden = !hearId;
+  box.hidden = !msg;
+  capEl('pf-rec').classList.toggle('has-status', !!msg); // a message is never shown dimmed
+  clearTimeout(pfPlay.statusTimer);
+  // It describes a moment; once that has passed it only gets in the way.
+  if (msg && !cap.on) pfPlay.statusTimer = setTimeout(() => { if (!cap.on) pfStatus(''); }, hearId ? 15000 : 8000);
+}
+
+// The dock's one Record button (and R): what it does is whatever the two
+// ticks beside it say.
+async function pfRecord() {
+  if (cap.on) { await captureStop(); return; }
+  if (capEl('pf-rec-track').checked && pfPlayTrack()) { await pfRecWithTrack(); return; }
+  pfPlay.audio.pause(); // "Play track" is off, so the take is made in silence
+  await captureStart();
+  if (cap.on) capSetStatus('Recording your microphone. Nothing is playing.');
+}
+
 async function pfRecWithTrack() {
   if (cap.on) { await captureStop(); return; }
-  const t = pfPlayTrack(), a = pfPlay.audio;
-  if (!t) { capSetStatus('Choose a track to record to first.'); return; }
+  const a = pfPlay.audio;
+  if (!pfPlayTrack()) { capSetStatus('Choose a track to record to first.'); return; }
   a.pause();
+  // Listening to a take with its track? The next take goes to that same track,
+  // from the top, not to the take.
+  if (pfPlay.backInfo) { await pfPlayLoad(pfPlay.backInfo.id); a.currentTime = 0; }
+  const t = pfPlayTrack();
   if (a.ended) a.currentTime = 0;
   cap.withTrack = true;
   await captureStart();
@@ -6836,7 +6874,7 @@ async function pfRecWithTrack() {
   try { await a.play(); }
   catch { capSetStatus('Recording, but the track wouldn’t play.'); return; }
   const warn = pfOutputWarning();
-  capSetStatus(warn || 'Recording to the track. Stop ends both.');
+  capSetStatus(warn || `Recording your microphone. “${pfTrackName(t.id)}” is playing for you to hear and is not in the take.`);
 }
 
 // The take's track, loaded on a second player and kept in step with the take.
@@ -6927,16 +6965,44 @@ if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
   navigator.mediaDevices.addEventListener('devicechange', () => { if (perf.open) { void pfLoadOutputs(); void pfApplySink(); } });
 }
 
-capEl('pf-rec-with').addEventListener('click', (e) => { void pfRecWithTrack(); e.currentTarget.blur(); });
-pfPlayEl('with').addEventListener('click', (e) => {
-  pfPlay.review = !pfPlay.review;
+capEl('pf-rec-track').checked = prefs.perform.recTrack !== false;
+capEl('pf-rec-track').addEventListener('change', (e) => {
+  prefs.perform.recTrack = e.target.checked;
+  savePrefs();
+  pfPlayPaint();
+  e.target.blur();
+});
+capEl('pf-rec-hear').addEventListener('click', async () => {
+  const id = pfPlay.hearId;
+  pfStatus('');
+  if (!id || cap.on) return;
+  await pfPlayLoad(id, false); // a listen, not a change of practice track
+  pfPlay.audio.currentTime = 0;
+  pfPlayToggle();
+});
+pfPlayEl('with').addEventListener('change', (e) => {
+  pfPlay.review = e.target.checked;
   prefs.perform.review = pfPlay.review;
   savePrefs();
   pfApplyVol();
   pfBackSync(true);
   pfPlayPaint();
-  e.currentTarget.blur();
+  e.target.blur();
 });
+// The dock wraps to two rows on a narrow screen; the chart leaves it that much
+// room, so tell it how tall the dock is and re-fit when that changes.
+if (typeof ResizeObserver !== 'undefined') {
+  let dockH = 0;
+  new ResizeObserver(() => {
+    const h = Math.round(capEl('pf-rec').getBoundingClientRect().height);
+    if (!h || h === dockH) return;
+    dockH = h;
+    pf.overlay.style.setProperty('--pf-dock-h', h + 'px');
+    if (!perf.open) return;
+    applyPerfLayout();
+    if (prefs.perform.autoFit) perfAutoFit();
+  }).observe(capEl('pf-rec'));
+}
 pfPlayEl('setup-btn').addEventListener('click', (e) => {
   const box = capEl('pf-play-setup');
   box.hidden = !box.hidden;
@@ -7818,8 +7884,7 @@ function capSetStatus(msg) {
   const el2 = capEl('cap-status');
   if (el2) el2.textContent = msg;
   // Performance mode has its own transport; say there what just happened.
-  const pfs = capEl('pf-rec-status');
-  if (pfs && typeof perf !== 'undefined' && perf.open) pfs.textContent = msg;
+  if (typeof perf !== 'undefined' && perf.open) pfStatus(msg);
 }
 
 function capFmtTime(ms) {
@@ -8008,8 +8073,13 @@ async function captureStop() {
     ? `Saved ${take.name} — filed in the takes folder beside the chart.`
     : `Saved ${take.name}.`);
   void renderTakes();
-  // The take just made is the next thing worth hearing; keep what's playing.
-  if (typeof perf !== 'undefined' && perf.open) void pfPlayRefresh();
+  // The take just made is the next thing worth hearing: name it as the Listen
+  // list does, say what's in it, and offer it without changing what's selected.
+  if (typeof perf !== 'undefined' && perf.open) {
+    void pfPlayRefresh().then(() => {
+      pfStatus(`Saved as ${pfTrackName(take.id) || take.name} — your microphone only${take.backing ? ', lined up with its track' : ''}.`, take.id);
+    });
+  }
 }
 
 function capTeardown() {
@@ -8073,12 +8143,7 @@ function capPaintTransport() {
   }
   const pfRec = capEl('pf-rec');
   if (pfRec) pfRec.classList.toggle('rolling', cap.on);
-  const withBtn = capEl('pf-rec-with');
-  if (withBtn) {
-    const on = cap.on && !!cap.withTrack;
-    withBtn.innerHTML = on ? '&#9632; Stop' : '&#9679; + Track';
-    withBtn.classList.toggle('on', on);
-  }
+  if (typeof pfPlayPaint === 'function') pfPlayPaint(); // the dock's options lock while rolling
   const ind = capEl('cap-indicator');
   if (ind) ind.hidden = !cap.on;
   const btn = document.getElementById('capture-btn');
@@ -8750,7 +8815,7 @@ document.getElementById('dict-install').addEventListener('click', dictInstallMod
 // itself entirely where dictation can't run.
 void dictRefreshModel();
 document.getElementById('cap-toggle').addEventListener('click', captureToggle);
-document.getElementById('pf-rec-toggle').addEventListener('click', captureToggle);
+document.getElementById('pf-rec-toggle').addEventListener('click', (e) => { void pfRecord(); e.currentTarget.blur(); });
 // Adding files is its own job, away from the record button: pick what they
 // are, then pick the files.
 let capUploadKind = 'demo';
