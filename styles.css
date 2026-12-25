@@ -2003,7 +2003,8 @@ body.performing { overflow: hidden; }
   inset: 0;
   flex: none;
   overflow: visible;
-  padding: 26px 28px;
+  /* Bottom room keeps the last lines clear of the recorder and Exit. */
+  padding: 26px 28px 64px;
   column-gap: 40px;
   column-fill: auto;
   font-size: var(--pf-font, 22px);
@@ -2276,9 +2277,39 @@ body.performing { overflow: hidden; }
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); pointer-events: none;
 }
 .cap-indicator[hidden] { display: none; }
-/* Reparented into the overlay during performance mode (fullscreen only paints
-   its own subtree). Sit at the bottom there, clear of the transport bar. */
-.perform-overlay > .cap-indicator { top: auto; bottom: 18px; }
+/* Performance mode has its own transport (.pf-rec) showing the same state. */
+.perform-overlay > .cap-indicator { display: none; }
+
+/* Recorder transport inside performance mode. Bottom-left, opposite Exit. */
+.pf-rec {
+  position: absolute; left: 16px; bottom: 16px; z-index: 10;
+  display: flex; align-items: center; gap: 10px;
+  max-width: calc(100% - 96px);
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: var(--r-surface); padding: 6px 12px 6px 6px;
+  font: 13px system-ui, sans-serif; color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: opacity 0.35s ease;
+}
+.pf-rec-toggle {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--r-ctl); padding: 7px 13px; cursor: pointer;
+  font: 600 13px system-ui, sans-serif; white-space: nowrap;
+}
+.pf-rec-toggle:hover { background: var(--hover); }
+.pf-rec-toggle.on, .pf-rec-toggle.on:hover { background: #d97a6b; border-color: #d97a6b; color: #fff; }
+.pf-rec-time { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 34px; }
+.pf-rec-meter { width: 90px; flex: 0 0 auto; background: var(--panel); }
+.pf-rec-status { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pf-rec-status:empty { display: none; }
+/* Idle and the mouse is still: step back, but stay findable. Never while rolling. */
+.perform-overlay.immersive .pf-rec:not(.rolling):not(:hover) { opacity: 0.6; }
+.pf-rec.rolling { border-color: #d97a6b; }
+@media screen and (max-width: 760px) {
+  .pf-rec { left: 8px; bottom: 8px; gap: 8px; max-width: calc(100% - 16px); }
+  .pf-rec-meter { width: 54px; }
+  .pf-rec-status { display: none; }
+}
 .cap-dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; animation: cap-blink 1.1s ease-in-out infinite; }
 @keyframes cap-blink { 50% { opacity: 0.25; } }
 @media print { .cap-indicator { display: none !important; } }

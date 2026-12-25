@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1" />
   <meta name="theme-color" content="#1e1e1e" />
   <link rel="stylesheet" href="vendor/driver/driver.css?v=1" />
-  <link rel="stylesheet" href="styles.css?v=151" />
+  <link rel="stylesheet" href="styles.css?v=152" />
 </head>
 <body>
   <!-- Icon set for the header and pane controls. Inline so the app still works
@@ -567,6 +567,14 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
     <!-- Exit floats bottom-right, clear of the top edge where macOS drops the
          fullscreen browser toolbar over anything you try to click. -->
     <button id="pf-exit" class="pf-exit" title="Exit performance mode (Esc)">&#10005;</button>
+    <!-- Recorder transport. Floats bottom-left and never fades out fully, so
+         a take can be started, watched and stopped without leaving the chart. -->
+    <div id="pf-rec" class="pf-rec">
+      <button id="pf-rec-toggle" class="pf-rec-toggle" title="Start or stop a take (R)">&#9679; Record</button>
+      <span id="pf-rec-time" class="pf-rec-time">0:00</span>
+      <div class="cap-meter pf-rec-meter" title="Input level"><div id="pf-rec-meter-fill" class="cap-meter-fill"></div></div>
+      <span id="pf-rec-status" class="pf-rec-status"></span>
+    </div>
     <div id="perform-panels" class="perform-panels"></div>
     <div id="perform-viewport" class="perform-viewport">
       <div id="perform-cols" class="perform-cols preview"></div>
@@ -733,15 +741,15 @@ They stay off the chart, and off paper unless you ask (Print ▸ Include notes).
 
   <!-- Bump ?v= on every deploy so browsers fetch fresh JS/CSS (Pages caches
        these for 10 min otherwise). -->
-  <script src="chords.js?v=151"></script>
+  <script src="chords.js?v=152"></script>
   <!-- After chords.js: the theory charts are drawn with its renderers. -->
-  <script src="learn.js?v=151"></script>
-  <script src="pdf2cho.js?v=151"></script>
-  <script src="qr.js?v=151"></script>
+  <script src="learn.js?v=152"></script>
+  <script src="pdf2cho.js?v=152"></script>
+  <script src="qr.js?v=152"></script>
   <!-- The guided tour: driver.js 1.8.0 (MIT, vendored), then the example song and tour steps. -->
   <script src="vendor/driver/driver.js?v=1"></script>
-  <script src="tour.js?v=151"></script>
-  <script src="band.js?v=151"></script>
-  <script src="app.js?v=151"></script>
+  <script src="tour.js?v=152"></script>
+  <script src="band.js?v=152"></script>
+  <script src="app.js?v=152"></script>
 </body>
 </html>

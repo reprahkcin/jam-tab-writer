@@ -6332,6 +6332,7 @@ function openPerform() {
   // Anything still listening would type into a chart you can no longer see.
   if (typeof dict !== 'undefined' && dict.on) dictStop();
   perf.open = true;
+  document.getElementById('pf-rec-status').textContent = '';
   pf.overlay.hidden = false;
   document.body.classList.add('performing');
   pf.colNum.textContent = prefs.perform.cols;
@@ -7471,6 +7472,9 @@ async function capLoadDevices() {
 function capSetStatus(msg) {
   const el2 = capEl('cap-status');
   if (el2) el2.textContent = msg;
+  // Performance mode has its own transport; say there what just happened.
+  const pfs = capEl('pf-rec-status');
+  if (pfs && typeof perf !== 'undefined' && perf.open) pfs.textContent = msg;
 }
 
 function capFmtTime(ms) {
@@ -7567,9 +7571,10 @@ async function captureStart() {
 function capTick() {
   if (!cap.on) return;
   const t = capFmtTime(Date.now() - cap.startedAt);
-  const a = capEl('cap-time'), b = capEl('cap-indicator-time');
-  if (a) a.textContent = t;
-  if (b) b.textContent = t;
+  for (const id of ['cap-time', 'cap-indicator-time', 'pf-rec-time']) {
+    const n = capEl(id);
+    if (n) n.textContent = t;
+  }
 }
 
 function capLevelLoop() {
@@ -7583,8 +7588,10 @@ function capLevelLoop() {
     const rms = Math.sqrt(sum / buf.length);
     // Roughly -60dB..0dB across the bar, so quiet playing still moves it.
     const pct = Math.max(0, Math.min(100, (20 * Math.log10(rms || 1e-8) + 60) / 60 * 100));
-    const fill = capEl('cap-meter-fill');
-    if (fill) fill.style.width = pct.toFixed(1) + '%';
+    for (const id of ['cap-meter-fill', 'pf-rec-meter-fill']) {
+      const fill = capEl(id);
+      if (fill) fill.style.width = pct.toFixed(1) + '%';
+    }
     cap.levelRaf = requestAnimationFrame(step);
   };
   step();
@@ -7649,8 +7656,10 @@ function capTeardown() {
   if (cap.ctx) { try { cap.ctx.close(); } catch { /* already closed */ } }
   cap.node = cap.src = cap.analyser = cap.ctx = cap.stream = cap.recorder = null;
   cap.pcm = []; cap.chunks = []; cap.frames = 0;
-  const fill = capEl('cap-meter-fill');
-  if (fill) fill.style.width = '0%';
+  for (const id of ['cap-meter-fill', 'pf-rec-meter-fill']) {
+    const fill = capEl(id);
+    if (fill) fill.style.width = '0%';
+  }
 }
 
 function capTakeName(title, ext) {
@@ -7693,18 +7702,23 @@ document.addEventListener('fullscreenchange', capReparentIndicator);
 
 function capPaintTransport() {
   capReparentIndicator();
-  const b = capEl('cap-toggle');
-  if (b) {
+  for (const id of ['cap-toggle', 'pf-rec-toggle']) {
+    const b = capEl(id);
+    if (!b) continue;
     b.innerHTML = cap.on ? '&#9632; Stop' : '&#9679; Record';
     b.classList.toggle('on', cap.on);
   }
+  const pfRec = capEl('pf-rec');
+  if (pfRec) pfRec.classList.toggle('rolling', cap.on);
   const ind = capEl('cap-indicator');
   if (ind) ind.hidden = !cap.on;
   const btn = document.getElementById('capture-btn');
   if (btn) btn.classList.toggle('recording', cap.on);
   if (!cap.on) {
-    const t = capEl('cap-time');
-    if (t) t.textContent = '0:00';
+    for (const id of ['cap-time', 'pf-rec-time']) {
+      const t = capEl(id);
+      if (t) t.textContent = '0:00';
+    }
   }
 }
 
@@ -8367,6 +8381,7 @@ document.getElementById('dict-install').addEventListener('click', dictInstallMod
 // itself entirely where dictation can't run.
 void dictRefreshModel();
 document.getElementById('cap-toggle').addEventListener('click', captureToggle);
+document.getElementById('pf-rec-toggle').addEventListener('click', captureToggle);
 // Adding files is its own job, away from the record button: pick what they
 // are, then pick the files.
 let capUploadKind = 'demo';
