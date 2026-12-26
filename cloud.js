@@ -24,7 +24,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, writeBatch, setDoc, deleteDoc, serverTimestamp, getDocs, getDoc, deleteField,
+  collection, doc, onSnapshot, writeBatch, setDoc, deleteDoc, serverTimestamp, getDocs, getDoc, deleteField, increment,
 } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import {
   getStorage, ref, uploadBytes, getDownloadURL, deleteObject,
@@ -70,6 +70,15 @@ export async function signIn() {
 export async function signOut() {
   init();
   await fbSignOut(auth);
+}
+
+// Notes that this member opened the shared library: when last, and how many
+// times. Nothing in the app waits for it or shows it.
+export function markOpened() {
+  const u = auth && auth.currentUser;
+  if (!u) return Promise.resolve();
+  return setDoc(doc(db, 'shared', 'library', 'visits', u.uid),
+    { email: u.email, app: { last: serverTimestamp(), opens: increment(1) } }, { merge: true }).catch(() => {});
 }
 
 export function userEmail() {

@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=159').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=160').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -613,6 +613,7 @@ async function bootCloud() {
   const user = await cloud.whenUser();
   updateModeUI();
   if (!user) { el.status.textContent = 'Signed out — pick Sign in… above the song list'; return; }
+  void cloud.markOpened();
   try { setBandInfo(await cloud.fetchMeta('band')); } catch { /* not a member, or offline: no band extras */ }
   await startCloudSync();
 }
@@ -642,7 +643,7 @@ async function openCloud() {
       return;
     }
   }
-  if (mode === 'cloud') { updateModeUI(); await startCloudSync(); return; } // signed back in
+  if (mode === 'cloud') { void cloud.markOpened(); updateModeUI(); await startCloudSync(); return; } // signed back in
   const mine = songs.filter((s) => !s.example && !s.draft);
   if (mine.length) {
     // Look first, so songs already there aren't added twice.
