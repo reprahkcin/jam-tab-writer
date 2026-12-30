@@ -81,6 +81,22 @@ export function markOpened() {
     { email: u.email, app: { last: serverTimestamp(), opens: increment(1) } }, { merge: true }).catch(() => {});
 }
 
+// What an account that has been shut out is told: its message the first time,
+// '' after that, null if it was never shut out. Only that account can read its
+// own document: blocked/{email} { message, seen }.
+export async function fetchBlocked() {
+  const u = auth && auth.currentUser;
+  if (!u) return null;
+  try {
+    const at = doc(db, 'blocked', u.email.toLowerCase());
+    const snap = await getDoc(at);
+    if (!snap.exists()) return null;
+    if (snap.get('seen')) return '';
+    await setDoc(at, { seen: serverTimestamp() }, { merge: true }).catch(() => {});
+    return snap.get('message');
+  } catch { return null; }
+}
+
 export function userEmail() {
   return auth && auth.currentUser ? auth.currentUser.email : null;
 }

@@ -16,6 +16,21 @@ service cloud.firestore {
       allow read, write: if isMember();
     }
 
+    // An account that has been shut out may read the one message left for it,
+    // and mark it seen, once.
+    match /blocked/{email} {
+      function isTheirs() {
+        return request.auth != null
+          && request.auth.token.email_verified == true
+          && request.auth.token.email.lower() == email;
+      }
+      allow get: if isTheirs();
+      allow update: if isTheirs()
+        && !('seen' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])
+        && request.resource.data.seen == request.time;
+    }
+
     // The member list itself is edited only from the console.
     match /config/{doc} {
       allow read, write: if false;
