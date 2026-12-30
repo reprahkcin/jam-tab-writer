@@ -12,8 +12,22 @@ service cloud.firestore {
            in get(/databases/$(database)/documents/config/members).data.emails;
     }
 
-    match /shared/library/{rest=**} {
-      allow read, write: if isMember();
+    // What the app edits together.
+    match /shared/library/{kind}/{id} {
+      allow read, write: if isMember() && kind in ['songs', 'meta', 'takes', 'checks'];
+    }
+
+    // The website's page: members read it, only tools/site.py writes it.
+    match /shared/library/presentation/{id} {
+      allow read: if isMember();
+    }
+
+    // Each member notes their own visits; only tools/visits.py reads them.
+    match /shared/library/visits/{uid} {
+      allow create, update: if isMember()
+        && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['email', 'site', 'app']);
     }
 
     // An account that has been shut out may read the one message left for it,
