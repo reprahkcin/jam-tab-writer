@@ -409,7 +409,7 @@ function cloudUnlocked() { return mode === 'cloud' || !!lsGet(CLOUD_UNLOCK_KEY);
 
 function loadCloud() {
   if (!cloudLoading) {
-    cloudLoading = import('./cloud.js?v=161').then((m) => (cloud = m));
+    cloudLoading = import('./cloud.js?v=162').then((m) => (cloud = m));
     cloudLoading.catch(() => { cloudLoading = null; }); // offline: try again next time
   }
   return cloudLoading;
@@ -589,8 +589,7 @@ async function cloudRefused(err) {
     el.status.textContent = 'Couldn’t reach the shared library';
     return;
   }
-  const text = await cloud.fetchBlocked() ?? `${cloud.userEmail() || 'This account'} isn’t on the shared library’s list, so it can’t open it.`;
-  if (text) alert(text);
+  alert(`${cloud.userEmail() || 'This account'} isn’t on the shared library’s list, so it can’t open it.`);
   lsSet(BAND_JOIN_KEY, null); // the invite was for another account: stop offering it
   await leaveCloud(true);
 }
